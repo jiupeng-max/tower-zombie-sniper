@@ -5,7 +5,7 @@ const ZCOUNT = 100;
 const MAG_SIZE = 5;
 const RESERVE0 = 55;
 const TOWER = new THREE.Vector3(0, 0, 58);
-const PLAT_Y = 28.34;
+const PLAT_Y = 46.8;
 const CAM_H = PLAT_Y + 1.56;
 const FOV_HIP = 64;
 const FOV_ADS = 17.5;
@@ -19,7 +19,7 @@ const ZOMBIE_KEEP = 112;
 const MAP_LIM = 210;
 const GRAVITY = 26;
 const JUMP_V = 8.6;
-const LADDER = { x: 0, z: 61.15 };
+const LADDER = { x: 0, z: 61.42 };
 const CLIMB_N = 22;
 const BOW_N = 22;
 const ARROW_MAX = 40;
@@ -58,13 +58,13 @@ const el = {
 };
 
 let renderer, scene, camera, yawObj, pitchObj;
-let weapon, muzzleFlash, tracerLine, hero, heroShadow, shadowMesh, fireflies;
+let weapon, muzzleFlash, tracerLine, hero, heroShadow, shadowMesh, fireflies, titan;
 let zombieMesh, eyeMesh, arrowMesh, bowMesh, quiverMesh;
 let clock = new THREE.Clock();
 let playing = false;
 let ended = false;
 
-const look = { yaw: 0, pitch: -0.84, ads: false, fov: FOV_HIP };
+const look = { yaw: 0, pitch: -0.62, ads: false, fov: FOV_HIP };
 const gun = {
   mag: MAG_SIZE,
   reserve: RESERVE0,
@@ -72,7 +72,7 @@ const gun = {
   mode: 'ready',
   recoil: 0,
 };
-const player = { hp: 100, kills: 0, x: 0, y: 28.34, z: 58, vy: 0, onGround: true, spawnProt: 0 };
+const player = { hp: 100, kills: 0, x: 0, y: 46.8, z: 58, vy: 0, onGround: true, spawnProt: 0 };
 const arrows = [];
 const input = {
   look: false,
@@ -202,7 +202,7 @@ const audio = {
     if (!this.ctx || this._shotLoading || (this.shotBufs && this.shotBufs.length)) return;
     this._shotLoading = true;
     this.shotBufs = this.shotBufs || [];
-    const urls = ['./sfx/marksman_1.wav', './sfx/marksman_2.wav', './sfx/marksman_3.wav'];
+    const urls = ['./sfx/bang.wav'];
     Promise.all(
       urls.map((u) =>
         fetch(u)
@@ -653,8 +653,8 @@ function collidePlayer(x, z) {
   z = THREE.MathUtils.clamp(z, -180, 150);
   if (player.y < 2.2) {
     const td = Math.hypot(x - TOWER.x, z - TOWER.z);
-    if (td < 2.85 && td > 1e-4 && !nearLadder(x, z)) {
-      const n = 2.85 / td;
+    if (td < 3.55 && td > 1e-4 && !nearLadder(x, z)) {
+      const n = 3.55 / td;
       x = TOWER.x + (x - TOWER.x) * n;
       z = TOWER.z + (z - TOWER.z) * n;
     }
@@ -824,8 +824,8 @@ function resolveHipCamera() {
   const onPlat = Math.abs(_v.x - TOWER.x) < 4.35 && Math.abs(_v.z - TOWER.z) < 4.35;
   if (onPlat && player.y > 20 && _v.y < PLAT_Y + 3.4) _v.y = PLAT_Y + 3.4;
   const shaft = Math.hypot(_v.x - TOWER.x, _v.z - TOWER.z);
-  if (shaft < 2.85 && _v.y < PLAT_Y + 0.2) {
-    const n = 2.95 / Math.max(shaft, 1e-4);
+  if (shaft < 3.55 && _v.y < PLAT_Y + 0.2) {
+    const n = 3.65 / Math.max(shaft, 1e-4);
     _v.x = TOWER.x + (_v.x - TOWER.x) * n;
     _v.z = TOWER.z + (_v.z - TOWER.z) * n;
   }
@@ -1138,67 +1138,116 @@ function addForest() {
 function addTower() {
   const conc = stdMat(0x8a847c, 0.78, 0.06);
   const rust = stdMat(0x5a534c, 0.7, 0.18);
-  const shaft = markShadow(new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.7, 24, 16), conc), true, true);
-  shaft.position.set(TOWER.x, 16.5, TOWER.z);
-  const plat = markShadow(new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.38, 8.4), conc), true, true);
-  plat.position.set(TOWER.x, 28.15, TOWER.z);
+  const shaftH = PLAT_Y - 4.4;
+  const shaft = markShadow(new THREE.Mesh(new THREE.CylinderGeometry(2.55, 3.35, shaftH, 18), conc), true, true);
+  shaft.position.set(TOWER.x, shaftH * 0.5 + 2.2, TOWER.z);
+  const plat = markShadow(new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.46, 9.2), conc), true, true);
+  plat.position.set(TOWER.x, PLAT_Y - 0.22, TOWER.z);
   scene.add(shaft, plat);
   const railMat = stdMat(0x2e3236, 0.4, 0.55);
   const rails = [
-    { x: 0, z: 4.05, ry: 0 },
-    { x: 4.05, z: 0, ry: Math.PI / 2 },
-    { x: -4.05, z: 0, ry: Math.PI / 2 },
+    { x: 0, z: 4.45, ry: 0 },
+    { x: 4.45, z: 0, ry: Math.PI / 2 },
+    { x: -4.45, z: 0, ry: Math.PI / 2 },
   ];
   rails.forEach((r) => {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.08, 0.08), railMat);
-    rail.position.set(TOWER.x + r.x, 29.05, TOWER.z + r.z);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.09, 0.09), railMat);
+    rail.position.set(TOWER.x + r.x, PLAT_Y + 0.72, TOWER.z + r.z);
     rail.rotation.y = r.ry;
     scene.add(rail);
   });
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
-    const pz = Math.sin(a) * 4.05;
+    const pz = Math.sin(a) * 4.45;
     if (pz < -1.6) continue;
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.9, 0.07), railMat);
-    post.position.set(TOWER.x + Math.cos(a) * 4.05, 28.7, TOWER.z + pz);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.05, 0.08), railMat);
+    post.position.set(TOWER.x + Math.cos(a) * 4.45, PLAT_Y + 0.36, TOWER.z + pz);
     scene.add(post);
   }
   const crate = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.6), rust);
-  crate.position.set(TOWER.x + 2.6, 28.5, TOWER.z + 2.4);
+  crate.position.set(TOWER.x + 2.6, PLAT_Y + 0.16, TOWER.z + 2.4);
   scene.add(crate);
   const bagMat = stdMat(0x6b5a3a, 0.86, 0.04);
   for (let k = 0; k < 6; k++) {
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.28, 0.38), bagMat);
-    bag.position.set(TOWER.x - 2.8 + (k % 3) * 0.62, 28.42, TOWER.z - 3.2 + Math.floor(k / 3) * 0.4);
+    bag.position.set(TOWER.x - 2.8 + (k % 3) * 0.62, PLAT_Y + 0.08, TOWER.z - 3.2 + Math.floor(k / 3) * 0.4);
     bag.rotation.y = 0.1 * k;
     scene.add(bag);
   }
   const lamp = new THREE.Mesh(
-    new THREE.SphereGeometry(0.18, 10, 10),
+    new THREE.SphereGeometry(0.2, 10, 10),
     new THREE.MeshBasicMaterial({ color: 0xffe6b0 }),
   );
-  lamp.position.set(TOWER.x, 29.4, TOWER.z);
+  lamp.position.set(TOWER.x, PLAT_Y + 1.15, TOWER.z);
   scene.add(lamp);
   const ladMat = stdMat(0x4a4034, 0.55, 0.35);
-  for (let i = 0; i < 22; i++) {
-    const rung = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.06, 0.08), ladMat);
-    rung.position.set(TOWER.x, 0.7 + i * 1.25, TOWER.z + 3.12);
+  const rungN = Math.floor((PLAT_Y - 0.6) / 1.25);
+  for (let i = 0; i < rungN; i++) {
+    const rung = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.06, 0.08), ladMat);
+    rung.position.set(TOWER.x, 0.7 + i * 1.25, TOWER.z + 3.42);
     scene.add(rung);
   }
-  for (const sx of [-0.38, 0.38]) {
-    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.07, 28.2, 0.07), ladMat);
-    pole.position.set(TOWER.x + sx, 14.1, TOWER.z + 3.12);
+  for (const sx of [-0.4, 0.4]) {
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, PLAT_Y, 0.08), ladMat);
+    pole.position.set(TOWER.x + sx, PLAT_Y * 0.5, TOWER.z + 3.42);
     scene.add(pole);
   }
   const winMat = new THREE.MeshBasicMaterial({ color: 0xffb060 });
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const y = 10 + (i % 4) * 3.6;
-    const win = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.7, 0.08), winMat);
-    win.position.set(TOWER.x + Math.cos(a) * 2.2, y, TOWER.z + Math.sin(a) * 2.2);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const y = 9 + (i % 6) * 5.4;
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.82, 0.08), winMat);
+    win.position.set(TOWER.x + Math.cos(a) * 2.55, y, TOWER.z + Math.sin(a) * 2.55);
     win.lookAt(TOWER.x, y, TOWER.z);
     scene.add(win);
   }
+}
+
+function makeTitan() {
+  const g = new THREE.Group();
+  const skin = stdMat(0xc9a07e, 0.68, 0.03);
+  const dark = stdMat(0x8d5c44, 0.74, 0.04);
+  const eye = new THREE.MeshBasicMaterial({ color: 0x2a1810 });
+  const add = (mesh, x, y, z) => {
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    g.add(mesh);
+    return mesh;
+  };
+  add(new THREE.Mesh(new THREE.SphereGeometry(1.55, 14, 12), skin), 0, 19.4, 0.15);
+  add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), eye), -0.48, 19.55, 1.28);
+  add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), eye), 0.48, 19.55, 1.28);
+  add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.18, 0.2), dark), 0, 18.85, 1.35);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.85, 1.6, 10), skin), 0, 17.7, 0);
+  add(new THREE.Mesh(new THREE.BoxGeometry(4.6, 6.4, 2.5), skin), 0, 13.6, 0);
+  add(new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.4, 2.2), dark), 0, 10.1, 0.1);
+  const lArm = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 6.4, 4, 8), skin), -3.05, 13.4, 0.2);
+  const rArm = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.62, 6.4, 4, 8), skin), 3.05, 13.4, 0.2);
+  const lLeg = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.78, 7.4, 4, 8), skin), -1.15, 5.1, 0);
+  const rLeg = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.78, 7.4, 4, 8), skin), 1.15, 5.1, 0);
+  add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.45, 2.1), dark), -1.15, 0.28, 0.35);
+  add(new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.45, 2.1), dark), 1.15, 0.28, 0.35);
+  g.userData.lArm = lArm;
+  g.userData.rArm = rArm;
+  g.userData.lLeg = lLeg;
+  g.userData.rLeg = rLeg;
+  g.position.set(38, 0, -138);
+  g.rotation.y = 0.18;
+  g.scale.setScalar(1.42);
+  return g;
+}
+
+function updateTitan(t) {
+  if (!titan) return;
+  const swing = Math.sin(t * 1.15) * 0.28;
+  titan.userData.lArm.rotation.x = swing;
+  titan.userData.rArm.rotation.x = -swing;
+  titan.userData.lLeg.rotation.x = -swing * 0.7;
+  titan.userData.rLeg.rotation.x = swing * 0.7;
+  titan.position.x = 38 + Math.sin(t * 0.12) * 10;
+  titan.position.z = -138 + Math.cos(t * 0.1) * 6;
+  titan.rotation.y = 0.12 + Math.sin(t * 0.08) * 0.08;
 }
 
 function addCars() {
@@ -1582,7 +1631,7 @@ function drawTracer(a, b) {
 function setAds(on) {
   if (on && !look.ads) {
     look.hipPitch = look.pitch;
-    look.pitch = -0.30;
+    look.pitch = -0.42;
   } else if (!on && look.ads && look.hipPitch != null) {
     look.pitch = look.hipPitch;
   }
@@ -1848,6 +1897,8 @@ function tick() {
     }
   });
 
+  updateTitan(t);
+
   if (fireflies) {
     const p = fireflies.geometry.attributes.position;
     const b = fireflies.userData.base;
@@ -2053,7 +2104,7 @@ function initWorld() {
   camera.position.copy(CAM_HIP);
   scene.add(yawObj);
   look.yaw = 0;
-  look.pitch = -0.84;
+  look.pitch = -0.62;
 
   scene.add(new THREE.HemisphereLight(0xffd8b8, 0x243018, 0.78));
   scene.add(new THREE.AmbientLight(0xffb070, 0.16));
@@ -2080,8 +2131,8 @@ function initWorld() {
   const faceLight = new THREE.DirectionalLight(0xffd0a0, 0.38);
   faceLight.position.set(-10, 30, 80);
   scene.add(faceLight);
-  const towerLamp = new THREE.PointLight(0xffd9a0, 2.4, 18);
-  towerLamp.position.set(TOWER.x, 29.8, TOWER.z);
+  const towerLamp = new THREE.PointLight(0xffd9a0, 2.8, 26);
+  towerLamp.position.set(TOWER.x, PLAT_Y + 1.4, TOWER.z);
   scene.add(towerLamp);
   const heroFill = new THREE.PointLight(0xffe0b8, 1.2, 8);
   heroFill.position.set(0.15, 1.7, 1.4);
@@ -2094,6 +2145,8 @@ function initWorld() {
   addGround();
   addForest();
   addTower();
+  titan = makeTitan();
+  scene.add(titan);
   addCars();
   addAtmosphere();
   spawnZombies();
@@ -2196,7 +2249,7 @@ function resetGame() {
   player.spawnProt = 6.2;
   arrows.length = 0;
   look.yaw = 0;
-  look.pitch = -0.84;
+  look.pitch = -0.62;
   resetStickKnob();
   el.end.style.display = 'none';
   el.kills.textContent = '0';
