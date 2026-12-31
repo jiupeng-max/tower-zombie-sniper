@@ -26,6 +26,15 @@ const ARROW_MAX = 40;
 const BOW_KEEP_MIN = 72;
 const BOW_KEEP_MAX = 96;
 const WALK_KEEP = 64;
+const SQUAD_N = 20;
+const FORM = [
+  [0, 0],
+  [2.4, 1.5],
+  [-2.4, 1.5],
+  [1.8, -2.2],
+  [-1.8, -2.2],
+  [3.2, -0.4],
+];
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -87,6 +96,9 @@ const _sphere = new THREE.Sphere();
 const _color = new THREE.Color();
 
 const zombies = [];
+const squads = [];
+let assaultSquad = -1;
+let assaultWait = 11;
 
 function noiseTex(size, fn) {
   const c = document.createElement('canvas');
@@ -647,6 +659,120 @@ function placeFarZombie() {
   return { x: (Math.random() - 0.5) * 100, z: -88 - Math.random() * 50 };
 }
 
+function squadHome(id) {
+  const col = id % 5;
+  const row = Math.floor(id / 5);
+  const x = -84 + col * 42 + (row % 2) * 10;
+  const z = -26 - row * 24;
+  return { x, z };
+}
+
+function squadIdForIndex(i) {
+  if (i < CLIMB_N) return Math.min(4, Math.floor(i / 5));
+  if (i < CLIMB_N + BOW_N) return 5 + Math.min(4, Math.floor((i - CLIMB_N) / 5));
+  return 10 + Math.min(9, Math.floor((i - CLIMB_N - BOW_N) / 6));
+}
+
+function setupSquads() {
+  squads.length = 0;
+  assaultSquad = -1;
+  assaultWait = 11;
+  for (let s = 0; s < SQUAD_N; s++) {
+    const home = squadHome(s);
+    squads.push({
+      id: s,
+      role: s < 5 ? 'climb' : s < 10 ? 'bow' : 'walk',
+      x: home.x,
+      z: home.z,
+      homeX: home.x,
+      homeZ: home.z,
+    });
+  }
+}
+
+function placeSquadMember(z) {
+  const sq = squads[z.squad];
+  z.x = sq.homeX + z.formX + (Math.random() - 0.5) * 1.1;
+  z.z = sq.homeZ + z.formZ + (Math.random() - 0.5) * 1.1;
+  sq.x = sq.homeX;
+  sq.z = sq.homeZ;
+}
+
+function moveToward(z, tx, tz, spd, dt) {
+  const dx = tx - z.x;
+  const dz = tz - z.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist > 0.35) {
+    z.x += (dx / dist) * spd * dt;
+    z.z += (dz / dist) * spd * dt;
+  }
+  return dist;
+}
+
+function separateZombie(z, dt) {
+  let px = 0;
+  let pz = 0;
+  for (let i = 0; i < ZCOUNT; i++) {
+    const o = zombies[i];
+    if (o === z || o.dead) continue;
+    const dx = z.x - o.x;
+    const dz = z.z - o.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.001 && d < 2.6) {
+      const w = (2.6 - d) / 2.6;
+      px += (dx / d) * w;
+      pz += (dz / d) * w;
+    }
+  }
+  z.x += px * 7.5 * dt;
+  z.z += pz * 7.5 * dt;
+}
+
+function squadAlive(id) {
+  let n = 0;
+  for (let i = 0; i < ZCOUNT; i++) {
+    if (zombies[i].squad === id && !zombies[i].dead) n += 1;
+  }
+  return n;
+}
+
+function updateSquads(dt, t) {
+  if (assaultSquad >= 0 && squadAlive(assaultSquad) <= 0) assaultSquad = -1;
+  if (assaultSquad < 0) {
+    assaultWait -= dt;
+    if (assaultWait <= 0) {
+      for (let s = 0; s < 5; s++) {
+        if (squadAlive(s) > 0) {
+          assaultSquad = s;
+          assaultWait = 16;
+          break;
+        }
+      }
+    }
+  }
+  for (let s = 0; s < squads.length; s++) {
+    const sq = squads[s];
+    if (sq.role === 'climb') {
+      if (s === assaultSquad) {
+        sq.x = LADDER.x;
+        sq.z = LADDER.z - 1.4;
+      } else {
+        sq.x = sq.homeX + Math.sin(t * 0.18 + s) * 3.5;
+        sq.z = sq.homeZ + Math.cos(t * 0.15 + s) * 2.4;
+      }
+    } else if (sq.role === 'bow') {
+      sq.x = sq.homeX + Math.sin(t * 0.22 + s * 0.7) * 4.2;
+      sq.z = sq.homeZ + Math.cos(t * 0.18 + s) * 2.8;
+    } else if (player.y < 10) {
+      sq.x = player.x + (sq.homeX > 0 ? 6 : -6);
+      sq.z = player.z + (s % 2 === 0 ? 5 : -5);
+    } else {
+      sq.x = sq.homeX + Math.cos(t * 0.2 + s) * 9;
+      sq.z = sq.homeZ + Math.sin(t * 0.16 + s * 0.8) * 6.5;
+    }
+  }
+}
+
 function resolveHipCamera() {
   camera.position.copy(CAM_HIP);
   camera.updateMatrixWorld(true);
@@ -1185,16 +1311,15 @@ function spawnZombies() {
   eyeMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   scene.add(eyeMesh);
 
+  setupSquads();
   for (let i = 0; i < ZCOUNT; i++) {
-    const sp = placeFarZombie();
-    const x = sp.x;
-    const z = sp.z;
-    const dx = TOWER.x - x;
-    const dz = TOWER.z - z;
-    zombies.push({
-      x,
-      z,
-      rot: Math.atan2(dx, dz),
+    const squad = squadIdForIndex(i);
+    const slot = i < CLIMB_N ? i % 5 : i < CLIMB_N + BOW_N ? (i - CLIMB_N) % 5 : (i - CLIMB_N - BOW_N) % 6;
+    const form = FORM[slot] || FORM[0];
+    const zomb = {
+      x: 0,
+      z: 0,
+      rot: 0,
       y: 0,
       speed: 0.72 + Math.random() * 0.55,
       scale: (i >= CLIMB_N && i < CLIMB_N + BOW_N ? 1.78 : 1.55) + Math.random() * 0.4,
@@ -1205,7 +1330,13 @@ function spawnZombies() {
       kind: i < CLIMB_N ? 'climb' : i < CLIMB_N + BOW_N ? 'bow' : 'walk',
       shotCd: 2.8 + Math.random() * 3.2,
       wander: Math.random() * 6.28,
-    });
+      squad,
+      formX: form[0],
+      formZ: form[1],
+    };
+    placeSquadMember(zomb);
+    zomb.rot = Math.atan2(TOWER.x - zomb.x, TOWER.z - zomb.z);
+    zombies.push(zomb);
     if (i < CLIMB_N) _color.setHSL(0.02, 0.55, 0.42);
     else if (i < CLIMB_N + BOW_N) _color.setHSL(0.07, 0.62, 0.46);
     else _color.setHSL(0.16 + Math.random() * 0.08, 0.5, 0.52 + Math.random() * 0.12);
@@ -1531,7 +1662,17 @@ function updateArrows(dt) {
 
 function updateZombieAI(z, dt) {
   z.y = z.y || 0;
+  const sq = squads[z.squad];
   if (z.kind === 'climb') {
+    const assaulting = z.squad === assaultSquad || z.y > 0.4;
+    if (!assaulting) {
+      const tx = (sq ? sq.x : z.x) + z.formX;
+      const tz = (sq ? sq.z : z.z) + z.formZ;
+      z.rot = Math.atan2(TOWER.x - z.x, TOWER.z - z.z);
+      moveToward(z, tx, tz, z.speed * 0.85, dt);
+      separateZombie(z, dt);
+      return;
+    }
     if (z.y < PLAT_Y - 0.2) {
       const dx = LADDER.x - z.x;
       const dz = LADDER.z - z.z;
@@ -1568,39 +1709,26 @@ function updateZombieAI(z, dt) {
     const dz = player.z - z.z;
     const dist = Math.hypot(dx, dz);
     z.rot = Math.atan2(dx, dz);
-    if (dist > BOW_KEEP_MAX) {
-      z.x += (dx / dist) * z.speed * dt;
-      z.z += (dz / dist) * z.speed * dt;
-    } else if (dist < BOW_KEEP_MIN) {
+    const tx = (sq ? sq.x : z.x) + z.formX;
+    const tz = (sq ? sq.z : z.z) + z.formZ;
+    if (dist < BOW_KEEP_MIN) {
       z.x -= (dx / dist) * z.speed * 0.85 * dt;
       z.z -= (dz / dist) * z.speed * 0.85 * dt;
+    } else {
+      moveToward(z, tx, tz, z.speed * 0.8, dt);
     }
+    separateZombie(z, dt);
     z.shotCd -= dt;
-    if (z.shotCd <= 0 && dist < 120 && arrows.length < 14) {
+    if (z.shotCd <= 0 && dist < 130 && dist > 28 && arrows.length < 14) {
       fireArrow(z);
       z.shotCd = 3.6 + Math.random() * 2.4;
     }
     return;
   }
-  z.wander += dt * 0.7;
-  const chase = player.y < 8 || Math.random() < 0.002;
-  let tx;
-  let tz;
-  if (player.y < 10) {
-    tx = player.x;
-    tz = player.z;
-  } else {
-    tx = TOWER.x + Math.cos(z.wander) * (36 + (z.phase % 18));
-    tz = TOWER.z - WALK_KEEP - 8 + Math.sin(z.wander * 0.8) * 18;
-  }
-  const dx = tx - z.x;
-  const dz = tz - z.z;
-  const dist = Math.hypot(dx, dz);
+  const tx = (sq ? sq.x : z.x) + z.formX;
+  const tz = (sq ? sq.z : z.z) + z.formZ;
   z.rot = Math.atan2(player.x - z.x, player.z - z.z);
-  if (dist > 1.3) {
-    z.x += (dx / dist) * z.speed * dt;
-    z.z += (dz / dist) * z.speed * dt;
-  }
+  moveToward(z, tx, tz, z.speed, dt);
   if (player.y >= 10) {
     const td = Math.hypot(z.x - TOWER.x, z.z - TOWER.z);
     if (td < WALK_KEEP && td > 1e-4) {
@@ -1608,7 +1736,7 @@ function updateZombieAI(z, dt) {
       z.z += ((z.z - TOWER.z) / td) * z.speed * 0.9 * dt;
     }
   }
-  void chase;
+  separateZombie(z, dt);
 }
 
 function damage(dt) {
@@ -1707,6 +1835,7 @@ function tick() {
         hud();
       }
     }
+    updateSquads(dt, t);
     for (let i = 0; i < ZCOUNT; i++) {
       const z = zombies[i];
       if (z.dead) {
@@ -2040,6 +2169,7 @@ function resetGame() {
   el.end.style.display = 'none';
   el.kills.textContent = '0';
   setAds(false);
+  setupSquads();
   for (let i = 0; i < ZCOUNT; i++) {
     const z = zombies[i];
     z.dead = false;
@@ -2047,9 +2177,8 @@ function resetGame() {
     z.hp = 1;
     z.y = 0;
     z.shotCd = 2.8 + Math.random() * 3.2;
-    const sp = placeFarZombie();
-    z.x = sp.x;
-    z.z = sp.z;
+    placeSquadMember(z);
+    z.rot = Math.atan2(TOWER.x - z.x, TOWER.z - z.z);
   }
   hud();
 }
