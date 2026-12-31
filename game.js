@@ -1174,6 +1174,12 @@ function drawTracer(a, b) {
 }
 
 function setAds(on) {
+  if (on && !look.ads) {
+    look.hipPitch = look.pitch;
+    look.pitch = -0.42;
+  } else if (!on && look.ads && look.hipPitch != null) {
+    look.pitch = look.hipPitch;
+  }
   look.ads = on;
   el.scope.classList.toggle('on', on);
   el.reticle.style.display = on ? 'block' : 'none';
@@ -1261,7 +1267,7 @@ function tick() {
   camera.fov = look.fov;
   camera.updateProjectionMatrix();
 
-  look.pitch = THREE.MathUtils.clamp(look.pitch, -1.38, -0.18);
+  look.pitch = THREE.MathUtils.clamp(look.pitch, look.ads ? -1.15 : -1.38, look.ads ? -0.08 : -0.22);
   gun.recoil *= Math.pow(0.02, dt);
   pitchObj.rotation.x = look.pitch - gun.recoil;
   yawObj.rotation.y = look.yaw;
@@ -1365,7 +1371,7 @@ function onPointerMove(e) {
   const s = input.sens * (look.ads ? 0.28 : 1);
   look.yaw -= dx * s;
   look.pitch -= dy * s;
-  look.pitch = THREE.MathUtils.clamp(look.pitch, -1.38, -0.18);
+  look.pitch = THREE.MathUtils.clamp(look.pitch, look.ads ? -1.15 : -1.38, look.ads ? -0.08 : -0.22);
 }
 
 function onPointerUp(e) {
