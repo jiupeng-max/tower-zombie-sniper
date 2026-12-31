@@ -1117,7 +1117,7 @@ function addSky() {
 }
 
 function addGround() {
-  const grass = noiseTex(256, (x, y) => {
+  const grass = noiseTex(128, (x, y) => {
     const n = hash(x, y);
     const n2 = hash(x * 0.17, y * 0.17);
     const n3 = hash(x * 0.05, y * 0.05);
@@ -1135,7 +1135,7 @@ function addGround() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const asphalt = noiseTex(128, (x, y) => {
+  const asphalt = noiseTex(64, (x, y) => {
     const n = hash(x, y) * 22;
     const v = 22 + n;
     return [v + 6, v, v - 2];
@@ -1299,11 +1299,15 @@ function addTower() {
   scene.add(lamp);
   const ladMat = stdMat(0x4a4034, 0.55, 0.35);
   const rungN = Math.floor((PLAT_Y - 0.6) / 1.25);
+  const rungs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.78, 0.06, 0.08), ladMat, rungN);
   for (let i = 0; i < rungN; i++) {
-    const rung = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.06, 0.08), ladMat);
-    rung.position.set(TOWER.x, 0.7 + i * 1.25, TOWER.z + 3.42);
-    scene.add(rung);
+    dummy.position.set(TOWER.x, 0.7 + i * 1.25, TOWER.z + 3.42);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    rungs.setMatrixAt(i, dummy.matrix);
   }
+  scene.add(rungs);
   for (const sx of [-0.4, 0.4]) {
     const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, PLAT_Y, 0.08), ladMat);
     pole.position.set(TOWER.x + sx, PLAT_Y * 0.5, TOWER.z + 3.42);
@@ -2466,8 +2470,9 @@ function resize() {
 }
 
 function initWorld() {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 900;
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1.35 : 2));
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2503,7 +2508,7 @@ function initWorld() {
   const sunL = new THREE.DirectionalLight(0xffb060, 1.72);
   sunL.position.set(70, 62, -90);
   sunL.castShadow = true;
-  sunL.shadow.mapSize.set(2048, 2048);
+  sunL.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
   sunL.shadow.camera.near = 10;
   sunL.shadow.camera.far = 420;
   sunL.shadow.camera.left = -96;
@@ -2704,12 +2709,25 @@ $('btnAgain').addEventListener('click', (e) => {
 window.__tower.start = startGame;
 window.__tower.unlock = () => audio.unlock();
 
-try {
-  initWorld();
-  worldReady = true;
-  if (window.__tower.queued) startGame();
-} catch (err) {
-  const b = $('btnStart');
-  if (b) b.textContent = '加载失败，刷新重试';
-  console.error(err);
+function bootWorld() {
+  const loadState = $('loadState');
+  if (loadState) loadState.textContent = '正在生成场景…';
+  try {
+    initWorld();
+    worldReady = true;
+    const b = $('btnStart');
+    if (b) b.textContent = '登上高塔';
+    if (loadState) loadState.textContent = '准备完成，点击登上高塔';
+    if (window.__tower.queued) startGame();
+  } catch (err) {
+    const b = $('btnStart');
+    if (b) b.textContent = '加载失败，刷新重试';
+    if (loadState) loadState.textContent = '加载失败，请刷新重试';
+    console.error(err);
+  }
 }
+
+// 先让开始界面完成绘制，再初始化三维场景，避免首屏卡住。
+requestAnimationFrame(() => {
+  setTimeout(bootWorld, 0);
+});

@@ -10,6 +10,9 @@
   <title>尸潮狙击 · 高塔98K</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="modulepreload" href="./vendor/three.module.min.js" />
+  <link rel="modulepreload" href="./vendor/BufferGeometryUtils.js" />
+  <link rel="modulepreload" href="./game.min.js" />
   <style>
     :root {
       --hud: #e8dcc8;
@@ -374,7 +377,8 @@
       超高塔可以跳下去，后面有梯子能再爬上来。远处大巨人会投石，并显示血条。<br />
       可切换冲锋枪和 98K。丧尸小队散开推进，开镜用 4 倍镜点射远处目标。
     </p>
-    <button class="go" id="btnStart" type="button">登上高塔</button>
+    <p class="desc" id="loadState">正在载入引擎…</p>
+    <button class="go" id="btnStart" type="button">加载中…</button>
   </div>
   <div id="end">
     <h1 id="endTitle">全歼</h1>
@@ -384,7 +388,7 @@
   <script type="importmap">
   {
     "imports": {
-      "three": "./vendor/three.module.js"
+      "three": "./vendor/three.module.min.js"
     }
   }
   </script>
@@ -409,6 +413,6 @@
       startEl.addEventListener('click', press);
     })();
   </script>
-  <script type="module" src="./game.js"></script>
+  <script type="module" src="./game.min.js"></script>
 </body>
 </html>
