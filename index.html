@@ -10,9 +10,9 @@
   <title>尸潮狙击 · 高塔98K</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="modulepreload" href="./vendor/three.module.min.js" />
-  <link rel="modulepreload" href="./vendor/BufferGeometryUtils.js" />
-  <link rel="modulepreload" href="./game.min.js" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://registry.npmmirror.com" crossorigin />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
   <style>
     :root {
       --hud: #e8dcc8;
@@ -386,13 +386,6 @@
     <p class="desc" id="endDesc"></p>
     <button class="go" id="btnAgain">再守一局</button>
   </div>
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "./vendor/three.module.min.js"
-    }
-  }
-  </script>
   <script>
     window.__tower = { queued: false, start: null, unlock: null };
     (function () {
@@ -413,7 +406,113 @@
       startEl.addEventListener('pointerup', press);
       startEl.addEventListener('click', press);
     })();
+
+    (function bootEngine() {
+      var loadState = document.getElementById('loadState');
+      var localThree = './vendor/three.module.min.js';
+      var host = location.hostname;
+      var forceLocal = false;
+      try { forceLocal = sessionStorage.getItem('towerLocalThree') === '1'; } catch (e) {}
+      var isLocal = forceLocal || host === 'localhost' || host === '127.0.0.1' || host === '';
+      var cdnList = [
+        'https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.min.js',
+        'https://registry.npmmirror.com/three/0.160.1/files/build/three.module.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.1/three.module.min.js'
+      ];
+
+      function setLoad(text) {
+        if (loadState) loadState.textContent = text;
+      }
+
+      function probe(url, ms) {
+        return new Promise(function (resolve, reject) {
+          var done = false;
+          var timer = setTimeout(function () {
+            if (!done) {
+              done = true;
+              reject(new Error('timeout'));
+            }
+          }, ms);
+          fetch(url, { method: 'HEAD', mode: 'cors', cache: 'force-cache' }).then(function (res) {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (res.ok) resolve(url);
+            else reject(new Error('bad'));
+          }).catch(function () {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            reject(new Error('fail'));
+          });
+        });
+      }
+
+      function firstOk(urls, ms) {
+        return new Promise(function (resolve) {
+          var left = urls.length;
+          var hit = false;
+          if (!left) {
+            resolve(null);
+            return;
+          }
+          urls.forEach(function (url) {
+            probe(url, ms).then(function (okUrl) {
+              if (!hit) {
+                hit = true;
+                resolve(okUrl);
+              }
+            }).catch(function () {
+              left -= 1;
+              if (!hit && left <= 0) resolve(null);
+            });
+          });
+        });
+      }
+
+      function startGameModule(threeUrl) {
+        if (!document.querySelector('script[type="importmap"]')) {
+          var map = document.createElement('script');
+          map.type = 'importmap';
+          map.textContent = JSON.stringify({ imports: { three: threeUrl } });
+          document.head.appendChild(map);
+        }
+        var preload = document.createElement('link');
+        preload.rel = 'modulepreload';
+        preload.href = threeUrl;
+        preload.crossOrigin = 'anonymous';
+        document.head.appendChild(preload);
+        var utilPreload = document.createElement('link');
+        utilPreload.rel = 'modulepreload';
+        utilPreload.href = './vendor/BufferGeometryUtils.js';
+        document.head.appendChild(utilPreload);
+        setLoad('正在载入引擎…');
+        return new Promise(function (resolve) {
+          setTimeout(resolve, 0);
+        }).then(function () {
+          return import('./game.min.js');
+        });
+      }
+
+      function failLoad() {
+        var btn = document.getElementById('btnStart');
+        if (btn) btn.textContent = '加载失败，刷新重试';
+        setLoad('加载失败，请刷新重试');
+      }
+
+      setLoad(isLocal ? '正在载入引擎…' : '正在连接高速引擎…');
+      var pick = isLocal ? Promise.resolve(localThree) : firstOk(cdnList, 2200).then(function (url) {
+        return url || localThree;
+      });
+      pick.then(startGameModule).catch(function () {
+        if (!isLocal) {
+          try { sessionStorage.setItem('towerLocalThree', '1'); } catch (e) {}
+          location.reload();
+          return;
+        }
+        failLoad();
+      });
+    })();
   </script>
-  <script type="module" src="./game.min.js"></script>
 </body>
 </html>
