@@ -7,14 +7,15 @@ const RESERVE0 = 55;
 const TOWER = new THREE.Vector3(0, 0, 58);
 const PLAT_Y = 28.34;
 const CAM_H = PLAT_Y + 1.56;
-const FOV_HIP = 62;
+const FOV_HIP = 64;
 const FOV_ADS = 17.5;
-const CAM_HIP = new THREE.Vector3(0.22, 1.72, 4.15);
+const CAM_HIP = new THREE.Vector3(0.28, 4.55, 6.35);
 const BOLT_TIME = 1.05;
 const RELOAD_TIME = 2.6;
-const MOVE_SPEED = 4.4;
-const MOVE_ADS = 2.2;
-const PLAT_R = 3.45;
+const MOVE_SPEED = 4.2;
+const MOVE_ADS = 2.1;
+const PLAT_R = 3.15;
+const ZOMBIE_KEEP = 40;
 const MAP_LIM = 210;
 
 const $ = (id) => document.getElementById(id);
@@ -45,7 +46,7 @@ let clock = new THREE.Clock();
 let playing = false;
 let ended = false;
 
-const look = { yaw: 0, pitch: -0.48, ads: false, fov: FOV_HIP };
+const look = { yaw: 0, pitch: -0.84, ads: false, fov: FOV_HIP };
 const gun = {
   mag: MAG_SIZE,
   reserve: RESERVE0,
@@ -475,6 +476,53 @@ function collidePlayer(x, z) {
   return { x, z };
 }
 
+function placeFarZombie() {
+  for (let n = 0; n < 24; n++) {
+    const lane = Math.random();
+    let x;
+    let z;
+    if (lane < 0.42) {
+      x = -160 + Math.random() * 320;
+      z = -8 + Math.random() * 16;
+    } else if (lane < 0.78) {
+      x = (Math.random() - 0.5) * 240;
+      z = -28 - Math.random() * 120;
+    } else {
+      x = -110 + Math.random() * 220;
+      z = 4 + Math.random() * 10;
+    }
+    if (Math.hypot(x - TOWER.x, z - TOWER.z) >= ZOMBIE_KEEP + 8) return { x, z };
+  }
+  return { x: (Math.random() - 0.5) * 80, z: -40 - Math.random() * 40 };
+}
+
+function resolveHipCamera() {
+  camera.position.copy(CAM_HIP);
+  camera.updateMatrixWorld(true);
+  camera.getWorldPosition(_v);
+  const hx = player.x;
+  const hz = player.z;
+  let dx = _v.x - hx;
+  let dz = _v.z - hz;
+  let dist = Math.hypot(dx, dz);
+  if (dist < 2.4 && dist > 1e-4) {
+    const n = 2.4 / dist;
+    _v.x = hx + dx * n;
+    _v.z = hz + dz * n;
+  }
+  if (_v.y < PLAT_Y + 2.6) _v.y = PLAT_Y + 2.6;
+  const onPlat = Math.abs(_v.x - TOWER.x) < 4.35 && Math.abs(_v.z - TOWER.z) < 4.35;
+  if (onPlat && _v.y < PLAT_Y + 3.4) _v.y = PLAT_Y + 3.4;
+  const shaft = Math.hypot(_v.x - TOWER.x, _v.z - TOWER.z);
+  if (shaft < 2.85 && _v.y < PLAT_Y + 0.2) {
+    const n = 2.95 / Math.max(shaft, 1e-4);
+    _v.x = TOWER.x + (_v.x - TOWER.x) * n;
+    _v.z = TOWER.z + (_v.z - TOWER.z) * n;
+  }
+  camera.parent.worldToLocal(_v);
+  camera.position.copy(_v);
+}
+
 function keyAxis(pos, neg) {
   return (input.keys[pos] ? 1 : 0) - (input.keys[neg] ? 1 : 0);
 }
@@ -518,6 +566,7 @@ function updatePlayer(dt, t) {
     if (weapon) weapon.visible = true;
   } else {
     camera.position.lerp(CAM_HIP, Math.min(1, dt * 7));
+    resolveHipCamera();
     if (hero) {
       hero.visible = true;
       hero.position.set(player.x, PLAT_Y, player.z);
@@ -943,17 +992,9 @@ function spawnZombies() {
   scene.add(eyeMesh);
 
   for (let i = 0; i < ZCOUNT; i++) {
-    let x, z;
-    if (i < 40) {
-      x = -90 + Math.random() * 180;
-      z = 2 + Math.random() * 26;
-    } else if (i < 78) {
-      x = -170 + Math.random() * 340;
-      z = -6.5 + Math.random() * 13;
-    } else {
-      x = (Math.random() - 0.5) * 220;
-      z = -20 - Math.random() * 130;
-    }
+    const sp = placeFarZombie();
+    const x = sp.x;
+    const z = sp.z;
     const dx = TOWER.x - x;
     const dz = TOWER.z - z;
     zombies.push({
@@ -1173,7 +1214,7 @@ function damage(dt) {
   for (const z of zombies) {
     if (z.dead) continue;
     const d = Math.hypot(z.x - TOWER.x, z.z - TOWER.z);
-    if (d < 9.5) atBase += 1;
+    if (d < ZOMBIE_KEEP + 1.2) atBase += 1;
   }
   if (atBase > 0) {
     player.hp -= atBase * 2.6 * dt;
@@ -1220,7 +1261,7 @@ function tick() {
   camera.fov = look.fov;
   camera.updateProjectionMatrix();
 
-  look.pitch = THREE.MathUtils.clamp(look.pitch, -1.35, 0.42);
+  look.pitch = THREE.MathUtils.clamp(look.pitch, -1.38, -0.18);
   gun.recoil *= Math.pow(0.02, dt);
   pitchObj.rotation.x = look.pitch - gun.recoil;
   yawObj.rotation.y = look.yaw;
@@ -1270,7 +1311,7 @@ function tick() {
         const dz = TOWER.z - z.z;
         const dist = Math.hypot(dx, dz);
         z.rot = Math.atan2(dx, dz);
-        if (dist > 8.2) {
+        if (dist > ZOMBIE_KEEP) {
           z.x += (dx / dist) * z.speed * dt;
           z.z += (dz / dist) * z.speed * dt;
         }
@@ -1324,7 +1365,7 @@ function onPointerMove(e) {
   const s = input.sens * (look.ads ? 0.28 : 1);
   look.yaw -= dx * s;
   look.pitch -= dy * s;
-  look.pitch = THREE.MathUtils.clamp(look.pitch, -1.35, 0.42);
+  look.pitch = THREE.MathUtils.clamp(look.pitch, -1.38, -0.18);
 }
 
 function onPointerUp(e) {
@@ -1429,14 +1470,14 @@ function initWorld() {
   yawObj = new THREE.Object3D();
   pitchObj = new THREE.Object3D();
   player.x = TOWER.x;
-  player.z = TOWER.z - 1.6;
+  player.z = TOWER.z - 1.2;
   yawObj.position.set(player.x, CAM_H, player.z);
   yawObj.add(pitchObj);
   pitchObj.add(camera);
   camera.position.copy(CAM_HIP);
   scene.add(yawObj);
   look.yaw = 0;
-  look.pitch = -0.48;
+  look.pitch = -0.84;
 
   scene.add(new THREE.HemisphereLight(0xffd8b8, 0x243018, 0.78));
   scene.add(new THREE.AmbientLight(0xffb070, 0.16));
@@ -1555,10 +1596,10 @@ function resetGame() {
   ended = false;
   playing = true;
   player.x = TOWER.x;
-  player.z = TOWER.z - 1.6;
+  player.z = TOWER.z - 1.2;
   player.spawnProt = 3.2;
   look.yaw = 0;
-  look.pitch = -0.48;
+  look.pitch = -0.84;
   resetStickKnob();
   el.end.style.display = 'none';
   el.kills.textContent = '0';
@@ -1568,16 +1609,9 @@ function resetGame() {
     z.dead = false;
     z.sink = 0;
     z.hp = 1;
-    if (i < 40) {
-      z.x = -90 + Math.random() * 180;
-      z.z = 2 + Math.random() * 26;
-    } else if (i < 78) {
-      z.x = -170 + Math.random() * 340;
-      z.z = -6.5 + Math.random() * 13;
-    } else {
-      z.x = (Math.random() - 0.5) * 220;
-      z.z = -20 - Math.random() * 130;
-    }
+    const sp = placeFarZombie();
+    z.x = sp.x;
+    z.z = sp.z;
   }
   hud();
 }
