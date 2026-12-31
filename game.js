@@ -17,6 +17,11 @@ const MOVE_ADS = 2.1;
 const PLAT_R = 3.15;
 const ZOMBIE_KEEP = 40;
 const MAP_LIM = 210;
+const GRAVITY = 26;
+const JUMP_V = 8.6;
+const LADDER = { x: 0, z: 61.15 };
+const CLIMB_N = 22;
+const BOW_N = 18;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -41,7 +46,7 @@ const el = {
 
 let renderer, scene, camera, yawObj, pitchObj;
 let weapon, muzzleFlash, tracerLine, hero, heroShadow, shadowMesh, fireflies;
-let zombieMesh, eyeMesh;
+let zombieMesh, eyeMesh, arrowMesh;
 let clock = new THREE.Clock();
 let playing = false;
 let ended = false;
@@ -54,7 +59,8 @@ const gun = {
   mode: 'ready',
   recoil: 0,
 };
-const player = { hp: 100, kills: 0, x: 0, z: 58, spawnProt: 0 };
+const player = { hp: 100, kills: 0, x: 0, y: 28.34, z: 58, vy: 0, onGround: true, spawnProt: 0 };
+const arrows = [];
 const input = {
   look: false,
   pid: null,
@@ -130,8 +136,15 @@ const audio = {
       if (!this.ctx) {
         this.ctx = new Ctx();
         this.master = this.ctx.createGain();
-        this.master.gain.value = 0.82;
-        this.master.connect(this.ctx.destination);
+        this.master.gain.value = 1.15;
+        this.comp = this.ctx.createDynamicsCompressor();
+        this.comp.threshold.value = -18;
+        this.comp.knee.value = 12;
+        this.comp.ratio.value = 3.2;
+        this.comp.attack.value = 0.003;
+        this.comp.release.value = 0.18;
+        this.master.connect(this.comp);
+        this.comp.connect(this.ctx.destination);
         this._silentKick();
         this.ambience();
       }
@@ -172,42 +185,74 @@ const audio = {
     this.unlock();
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuf(0.32, 8);
+    const crack = this.ctx.createBufferSource();
+    crack.buffer = this.noiseBuf(0.09, 18);
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 900;
+    crack.connect(hp);
+    hp.connect(this.envGain(t, 2.4, 0.08));
+    crack.start(t);
+
+    const blast = this.ctx.createBufferSource();
+    blast.buffer = this.noiseBuf(0.42, 6);
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 1100;
-    bp.Q.value = 0.55;
-    src.connect(bp);
-    bp.connect(this.envGain(t, 1.6, 0.28));
-    src.start(t);
+    bp.frequency.value = 780;
+    bp.Q.value = 0.45;
+    blast.connect(bp);
+    bp.connect(this.envGain(t, 2.1, 0.34));
+    blast.start(t);
 
     const boom = this.ctx.createOscillator();
-    boom.type = 'triangle';
-    boom.frequency.setValueAtTime(220, t);
-    boom.frequency.exponentialRampToValueAtTime(42, t + 0.22);
-    boom.connect(this.envGain(t, 1.2, 0.28));
+    boom.type = 'sine';
+    boom.frequency.setValueAtTime(95, t);
+    boom.frequency.exponentialRampToValueAtTime(28, t + 0.38);
+    boom.connect(this.envGain(t, 2.0, 0.42));
     boom.start(t);
-    boom.stop(t + 0.3);
+    boom.stop(t + 0.44);
 
-    const crack = this.ctx.createOscillator();
-    crack.type = 'square';
-    crack.frequency.setValueAtTime(680, t);
-    crack.frequency.exponentialRampToValueAtTime(90, t + 0.08);
-    crack.connect(this.envGain(t, 0.35, 0.09));
-    crack.start(t);
-    crack.stop(t + 0.1);
+    const body = this.ctx.createOscillator();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(180, t);
+    body.frequency.exponentialRampToValueAtTime(48, t + 0.2);
+    body.connect(this.envGain(t, 1.15, 0.22));
+    body.start(t);
+    body.stop(t + 0.24);
 
     const echo = this.ctx.createBufferSource();
-    echo.buffer = this.noiseBuf(0.5, 5);
+    echo.buffer = this.noiseBuf(0.7, 4);
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 620;
+    lp.frequency.value = 480;
     echo.connect(lp);
-    lp.connect(this.envGain(t + 0.06, 0.45, 0.42));
-    echo.start(t + 0.06);
+    lp.connect(this.envGain(t + 0.09, 0.7, 0.62));
+    echo.start(t + 0.09);
 
-    if (navigator.vibrate) navigator.vibrate(48);
+    if (navigator.vibrate) navigator.vibrate([30, 20, 50]);
+  },
+  bow() {
+    this.unlock();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(420, t);
+    o.frequency.exponentialRampToValueAtTime(140, t + 0.16);
+    o.connect(this.envGain(t, 0.28, 0.18));
+    o.start(t);
+    o.stop(t + 0.2);
+  },
+  arrowHit() {
+    this.unlock();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'square';
+    o.frequency.value = 160;
+    o.connect(this.envGain(t, 0.22, 0.1));
+    o.start(t);
+    o.stop(t + 0.12);
   },
   startCue() {
     this.unlock();
@@ -466,14 +511,35 @@ function applyStick(e) {
   if (knob) knob.style.transform = `translate(${dx}px, ${dy}px)`;
 }
 
+function nearLadder(x, z) {
+  return Math.hypot(x - LADDER.x, z - LADDER.z) < 1.15;
+}
+
+function onPlatform(x, z) {
+  return Math.hypot(x - TOWER.x, z - TOWER.z) <= PLAT_R + 0.15;
+}
+
 function collidePlayer(x, z) {
-  const td = Math.hypot(x - TOWER.x, z - TOWER.z);
-  if (td > PLAT_R && td > 1e-4) {
-    const n = PLAT_R / td;
-    x = TOWER.x + (x - TOWER.x) * n;
-    z = TOWER.z + (z - TOWER.z) * n;
+  x = THREE.MathUtils.clamp(x, -MAP_LIM, MAP_LIM);
+  z = THREE.MathUtils.clamp(z, -180, 150);
+  if (player.y < 2.2) {
+    const td = Math.hypot(x - TOWER.x, z - TOWER.z);
+    if (td < 2.85 && td > 1e-4 && !nearLadder(x, z)) {
+      const n = 2.85 / td;
+      x = TOWER.x + (x - TOWER.x) * n;
+      z = TOWER.z + (z - TOWER.z) * n;
+    }
   }
   return { x, z };
+}
+
+function tryJump() {
+  if (!playing || ended) return;
+  if (player.onGround || nearLadder(player.x, player.z)) {
+    player.vy = JUMP_V;
+    player.onGround = false;
+    audio.step();
+  }
 }
 
 function placeFarZombie() {
@@ -510,9 +576,10 @@ function resolveHipCamera() {
     _v.x = hx + dx * n;
     _v.z = hz + dz * n;
   }
-  if (_v.y < PLAT_Y + 2.6) _v.y = PLAT_Y + 2.6;
+  const minCamY = player.y + 2.4;
+  if (_v.y < minCamY) _v.y = minCamY;
   const onPlat = Math.abs(_v.x - TOWER.x) < 4.35 && Math.abs(_v.z - TOWER.z) < 4.35;
-  if (onPlat && _v.y < PLAT_Y + 3.4) _v.y = PLAT_Y + 3.4;
+  if (onPlat && player.y > 20 && _v.y < PLAT_Y + 3.4) _v.y = PLAT_Y + 3.4;
   const shaft = Math.hypot(_v.x - TOWER.x, _v.z - TOWER.z);
   if (shaft < 2.85 && _v.y < PLAT_Y + 0.2) {
     const n = 2.95 / Math.max(shaft, 1e-4);
@@ -538,6 +605,7 @@ function updatePlayer(dt, t) {
     jz /= mag;
   }
   input.moving = mag > 0.08;
+  const climbing = nearLadder(player.x, player.z) && player.y < PLAT_Y - 0.05;
   if (input.moving) {
     const speed = look.ads ? MOVE_ADS : MOVE_SPEED;
     const sy = Math.sin(look.yaw);
@@ -558,7 +626,37 @@ function updatePlayer(dt, t) {
       audio.step();
     }
   }
-  yawObj.position.set(player.x, CAM_H, player.z);
+  if (climbing && (input.moving || input.keys.Space)) {
+    player.vy = 5.2;
+    player.onGround = false;
+  } else {
+    player.vy -= GRAVITY * dt;
+  }
+  player.y += player.vy * dt;
+  let floor = 0;
+  if (onPlatform(player.x, player.z) && player.y >= PLAT_Y - 1.4) floor = PLAT_Y;
+  if (climbing) floor = -1;
+  if (player.y <= floor) {
+    if (!player.onGround && player.vy < -18) {
+      player.hp -= Math.min(16, (-player.vy - 18) * 1.1);
+      el.hurt.style.opacity = '0.55';
+      if (player.hp <= 0) {
+        player.hp = 0;
+        win(false);
+      }
+    }
+    player.y = floor;
+    player.vy = 0;
+    player.onGround = true;
+  } else {
+    player.onGround = false;
+  }
+  if (nearLadder(player.x, player.z) && player.y >= PLAT_Y - 0.2) {
+    player.y = PLAT_Y;
+    player.vy = 0;
+    player.onGround = true;
+  }
+  yawObj.position.set(player.x, player.y + 1.56, player.z);
   if (look.ads) {
     camera.position.set(0, 0, 0);
     if (hero) hero.visible = false;
@@ -569,7 +667,7 @@ function updatePlayer(dt, t) {
     resolveHipCamera();
     if (hero) {
       hero.visible = true;
-      hero.position.set(player.x, PLAT_Y, player.z);
+      hero.position.set(player.x, player.y, player.z);
       hero.rotation.y = look.yaw;
       const swing = input.moving ? Math.sin(t * 9.5) * 0.42 : 0;
       hero.userData.lArm.rotation.x = swing;
@@ -578,8 +676,8 @@ function updatePlayer(dt, t) {
       hero.userData.rLeg.rotation.x = swing * 0.7;
     }
     if (heroShadow) {
-      heroShadow.visible = true;
-      heroShadow.position.set(player.x, PLAT_Y + 0.03, player.z);
+      heroShadow.visible = player.y < 1.2 || onPlatform(player.x, player.z);
+      heroShadow.position.set(player.x, player.y + 0.03, player.z);
     }
     if (weapon) weapon.visible = false;
   }
@@ -838,6 +936,17 @@ function addTower() {
   );
   lamp.position.set(TOWER.x, 29.4, TOWER.z);
   scene.add(lamp);
+  const ladMat = stdMat(0x4a4034, 0.55, 0.35);
+  for (let i = 0; i < 22; i++) {
+    const rung = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.06, 0.08), ladMat);
+    rung.position.set(TOWER.x, 0.7 + i * 1.25, TOWER.z + 3.12);
+    scene.add(rung);
+  }
+  for (const sx of [-0.38, 0.38]) {
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.07, 28.2, 0.07), ladMat);
+    pole.position.set(TOWER.x + sx, 14.1, TOWER.z + 3.12);
+    scene.add(pole);
+  }
   const winMat = new THREE.MeshBasicMaterial({ color: 0xffb060 });
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
@@ -1001,14 +1110,20 @@ function spawnZombies() {
       x,
       z,
       rot: Math.atan2(dx, dz),
-      speed: 0.48 + Math.random() * 0.42,
+      y: 0,
+      speed: 0.72 + Math.random() * 0.55,
       scale: 1.55 + Math.random() * 0.4,
       phase: Math.random() * 6.28,
       dead: false,
       sink: 0,
       hp: 1,
+      kind: i < CLIMB_N ? 'climb' : i < CLIMB_N + BOW_N ? 'bow' : 'walk',
+      shotCd: 1.2 + Math.random() * 2.2,
+      wander: Math.random() * 6.28,
     });
-    _color.setHSL(0.16 + Math.random() * 0.08, 0.5, 0.52 + Math.random() * 0.12);
+    if (i < CLIMB_N) _color.setHSL(0.02, 0.55, 0.42);
+    else if (i < CLIMB_N + BOW_N) _color.setHSL(0.08, 0.5, 0.4);
+    else _color.setHSL(0.16 + Math.random() * 0.08, 0.5, 0.52 + Math.random() * 0.12);
     zombieMesh.setColorAt(i, _color);
   }
   zombieMesh.instanceColor.needsUpdate = true;
@@ -1017,7 +1132,7 @@ function spawnZombies() {
 function updateZombieVisual(i, t) {
   const z = zombies[i];
   const bob = z.dead ? 0 : Math.sin(t * 2.6 + z.phase) * 0.05;
-  const y = z.dead ? 0.22 - z.sink : 0 + bob;
+  const y = z.dead ? (z.y || 0) + 0.22 - z.sink : (z.y || 0) + bob;
   dummy.position.set(z.x, y, z.z);
   dummy.rotation.set(z.dead ? -Math.PI / 2 : 0.1, z.rot, 0);
   dummy.scale.setScalar(z.scale);
@@ -1027,7 +1142,7 @@ function updateZombieVisual(i, t) {
   const ca = Math.cos(z.rot);
   const sa = Math.sin(z.rot);
   const face = -0.14;
-  const hy = z.dead ? 0.2 : 1.66 * z.scale + bob;
+  const hy = z.dead ? (z.y || 0) + 0.2 : (z.y || 0) + 1.66 * z.scale + bob;
   for (let e = 0; e < 2; e++) {
     const lx = e === 0 ? -0.07 : 0.07;
     const wx = z.x + ca * lx + sa * face;
@@ -1039,7 +1154,7 @@ function updateZombieVisual(i, t) {
     eyeMesh.setMatrixAt(i * 2 + e, dummy.matrix);
   }
   if (shadowMesh) {
-    dummy.position.set(z.x, 0.04, z.z);
+    dummy.position.set(z.x, (z.y || 0) + 0.04, z.z);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(z.dead ? 0.001 : z.scale * 1.15, 1, z.dead ? 0.001 : z.scale * 0.7);
     dummy.updateMatrix();
@@ -1095,7 +1210,7 @@ function shoot() {
     const z = zombies[i];
     if (z.dead) continue;
     const s = z.scale;
-    _sphere.center.set(z.x, 1.64 * s, z.z);
+    _sphere.center.set(z.x, (z.y || 0) + 1.64 * s, z.z);
     _sphere.radius = 0.17 * s;
     if (_ray.intersectSphere(_sphere, _hit)) {
       const d = _hit.distanceTo(_v);
@@ -1105,7 +1220,7 @@ function shoot() {
         part = 'head';
       }
     }
-    _sphere.center.set(z.x, 1.05 * s, z.z);
+    _sphere.center.set(z.x, (z.y || 0) + 1.05 * s, z.z);
     _sphere.radius = 0.34 * s;
     if (_ray.intersectSphere(_sphere, _hit)) {
       const d = _hit.distanceTo(_v);
@@ -1207,7 +1322,155 @@ function win(ok) {
   el.endTitle.textContent = ok ? '全歼' : '失守';
   el.endDesc.textContent = ok
     ? `100 只丧尸已清空。剩余弹药 ${gun.mag + gun.reserve} 发。`
-    : `丧尸冲到了塔下。击杀 ${player.kills} / 100。`;
+    : `你被丧尸打倒了。击杀 ${player.kills} / 100。`;
+}
+
+function hurtPlayer(amount) {
+  if (player.spawnProt > 0 || ended) return;
+  player.hp -= amount;
+  el.hurt.style.opacity = '0.6';
+  if (player.hp <= 0) {
+    player.hp = 0;
+    hud();
+    win(false);
+  }
+}
+
+function fireArrow(z) {
+  if (arrows.length > 28) return;
+  const sx = z.x;
+  const sy = (z.y || 0) + 1.45 * z.scale;
+  const sz = z.z;
+  const tx = player.x;
+  const ty = player.y + 1.2;
+  const tz = player.z;
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const dz = tz - sz;
+  const dist = Math.hypot(dx, dz);
+  const speed = 22;
+  const flight = Math.max(0.35, dist / speed);
+  const g = 16;
+  arrows.push({
+    x: sx,
+    y: sy,
+    z: sz,
+    vx: dx / flight,
+    vy: dy / flight + 0.5 * g * flight,
+    vz: dz / flight,
+    life: 4.2,
+  });
+  audio.bow();
+}
+
+function updateArrows(dt) {
+  const g = 16;
+  for (let i = arrows.length - 1; i >= 0; i--) {
+    const a = arrows[i];
+    a.vy -= g * dt;
+    a.x += a.vx * dt;
+    a.y += a.vy * dt;
+    a.z += a.vz * dt;
+    a.life -= dt;
+    const hit = Math.hypot(a.x - player.x, a.z - player.z) < 0.7 && Math.abs(a.y - (player.y + 1.1)) < 1.15;
+    if (hit) {
+      hurtPlayer(7);
+      audio.arrowHit();
+      arrows.splice(i, 1);
+      continue;
+    }
+    if (a.life <= 0 || a.y < 0.05) arrows.splice(i, 1);
+  }
+  if (!arrowMesh) return;
+  for (let i = 0; i < 28; i++) {
+    const a = arrows[i];
+    if (!a) {
+      dummy.position.set(0, -20, 0);
+      dummy.scale.setScalar(0.001);
+    } else {
+      dummy.position.set(a.x, a.y, a.z);
+      dummy.scale.set(1, 1, 1);
+      dummy.lookAt(a.x + a.vx, a.y + a.vy, a.z + a.vz);
+    }
+    dummy.updateMatrix();
+    arrowMesh.setMatrixAt(i, dummy.matrix);
+  }
+  arrowMesh.instanceMatrix.needsUpdate = true;
+}
+
+function updateZombieAI(z, dt) {
+  z.y = z.y || 0;
+  if (z.kind === 'climb') {
+    if (z.y < PLAT_Y - 0.2) {
+      const dx = LADDER.x - z.x;
+      const dz = LADDER.z - z.z;
+      const dist = Math.hypot(dx, dz);
+      z.rot = Math.atan2(dx, dz);
+      if (dist > 0.7) {
+        z.x += (dx / dist) * z.speed * 1.15 * dt;
+        z.z += (dz / dist) * z.speed * 1.15 * dt;
+      } else {
+        z.y = Math.min(PLAT_Y, z.y + 3.4 * dt);
+        z.x = LADDER.x;
+        z.z = LADDER.z;
+      }
+    } else {
+      z.y = PLAT_Y;
+      const dx = player.x - z.x;
+      const dz = player.z - z.z;
+      const dist = Math.hypot(dx, dz);
+      z.rot = Math.atan2(dx, dz);
+      if (dist > 1.15) {
+        z.x += (dx / dist) * z.speed * dt;
+        z.z += (dz / dist) * z.speed * dt;
+      }
+      const pr = Math.hypot(z.x - TOWER.x, z.z - TOWER.z);
+      if (pr > PLAT_R) {
+        z.x = TOWER.x + (z.x - TOWER.x) * (PLAT_R / pr);
+        z.z = TOWER.z + (z.z - TOWER.z) * (PLAT_R / pr);
+      }
+    }
+    return;
+  }
+  if (z.kind === 'bow') {
+    const dx = player.x - z.x;
+    const dz = player.z - z.z;
+    const dist = Math.hypot(dx, dz);
+    z.rot = Math.atan2(dx, dz);
+    if (dist > 26) {
+      z.x += (dx / dist) * z.speed * dt;
+      z.z += (dz / dist) * z.speed * dt;
+    } else if (dist < 16) {
+      z.x -= (dx / dist) * z.speed * 0.8 * dt;
+      z.z -= (dz / dist) * z.speed * 0.8 * dt;
+    }
+    z.shotCd -= dt;
+    if (z.shotCd <= 0 && dist < 48) {
+      fireArrow(z);
+      z.shotCd = 2.1 + Math.random() * 1.6;
+    }
+    return;
+  }
+  z.wander += dt * 0.7;
+  const chase = player.y < 8 || Math.random() < 0.002;
+  let tx;
+  let tz;
+  if (player.y < 10) {
+    tx = player.x;
+    tz = player.z;
+  } else {
+    tx = TOWER.x + Math.cos(z.wander) * (18 + (z.phase % 10));
+    tz = TOWER.z - 22 + Math.sin(z.wander * 0.8) * 16;
+  }
+  const dx = tx - z.x;
+  const dz = tz - z.z;
+  const dist = Math.hypot(dx, dz);
+  z.rot = Math.atan2(player.x - z.x, player.z - z.z);
+  if (dist > 1.3) {
+    z.x += (dx / dist) * z.speed * dt;
+    z.z += (dz / dist) * z.speed * dt;
+  }
+  void chase;
 }
 
 function damage(dt) {
@@ -1216,21 +1479,17 @@ function damage(dt) {
     el.hurt.style.opacity = '0';
     return;
   }
-  let atBase = 0;
+  let touching = 0;
   for (const z of zombies) {
     if (z.dead) continue;
-    const d = Math.hypot(z.x - TOWER.x, z.z - TOWER.z);
-    if (d < ZOMBIE_KEEP + 1.2) atBase += 1;
+    const dy = Math.abs((z.y || 0) - player.y);
+    const d = Math.hypot(z.x - player.x, z.z - player.z);
+    if (d < 1.55 && dy < 2.1) touching += 1;
   }
-  if (atBase > 0) {
-    player.hp -= atBase * 2.6 * dt;
-    el.hurt.style.opacity = String(Math.min(0.75, atBase * 0.08 + 0.15));
-    if (player.hp <= 0) {
-      player.hp = 0;
-      hud();
-      win(false);
-    }
-  } else {
+  if (touching > 0) {
+    hurtPlayer(touching * 8 * dt);
+    el.hurt.style.opacity = String(Math.min(0.75, touching * 0.2 + 0.2));
+  } else if (parseFloat(el.hurt.style.opacity || '0') > 0) {
     el.hurt.style.opacity = '0';
   }
   hud();
@@ -1248,7 +1507,7 @@ function updateRange() {
   for (let i = 0; i < ZCOUNT; i++) {
     const z = zombies[i];
     if (z.dead) continue;
-    _sphere.center.set(z.x, 1.2 * z.scale, z.z);
+    _sphere.center.set(z.x, (z.y || 0) + 1.2 * z.scale, z.z);
     _sphere.radius = 0.45 * z.scale;
     if (_ray.intersectSphere(_sphere, _hit)) {
       const d = _hit.distanceTo(_v);
@@ -1267,12 +1526,14 @@ function tick() {
   camera.fov = look.fov;
   camera.updateProjectionMatrix();
 
-  look.pitch = THREE.MathUtils.clamp(look.pitch, look.ads ? -1.15 : -1.38, look.ads ? -0.08 : -0.22);
+  const hipMax = player.y > 12 ? -0.18 : 0.42;
+  const hipMin = player.y > 12 ? -1.38 : -1.2;
+  look.pitch = THREE.MathUtils.clamp(look.pitch, look.ads ? -1.15 : hipMin, look.ads ? 0.12 : hipMax);
   gun.recoil *= Math.pow(0.02, dt);
   pitchObj.rotation.x = look.pitch - gun.recoil;
   yawObj.rotation.y = look.yaw;
   if (playing && !ended) updatePlayer(dt, t);
-  else if (yawObj) yawObj.position.set(player.x, CAM_H, player.z);
+  else if (yawObj) yawObj.position.set(player.x, player.y + 1.56, player.z);
 
   if (weapon) {
     weapon.rotation.x = gun.recoil * 2.2;
@@ -1313,20 +1574,14 @@ function tick() {
       if (z.dead) {
         z.sink = Math.min(1.2, z.sink + dt * 0.25);
       } else {
-        const dx = TOWER.x - z.x;
-        const dz = TOWER.z - z.z;
-        const dist = Math.hypot(dx, dz);
-        z.rot = Math.atan2(dx, dz);
-        if (dist > ZOMBIE_KEEP) {
-          z.x += (dx / dist) * z.speed * dt;
-          z.z += (dz / dist) * z.speed * dt;
-        }
+        updateZombieAI(z, dt);
       }
       updateZombieVisual(i, t);
     }
     zombieMesh.instanceMatrix.needsUpdate = true;
     eyeMesh.instanceMatrix.needsUpdate = true;
     if (shadowMesh) shadowMesh.instanceMatrix.needsUpdate = true;
+    updateArrows(dt);
     damage(dt);
     updateRange();
   }
@@ -1371,7 +1626,9 @@ function onPointerMove(e) {
   const s = input.sens * (look.ads ? 0.28 : 1);
   look.yaw -= dx * s;
   look.pitch -= dy * s;
-  look.pitch = THREE.MathUtils.clamp(look.pitch, look.ads ? -1.15 : -1.38, look.ads ? -0.08 : -0.22);
+  const hipMax = player.y > 12 ? -0.18 : 0.42;
+  const hipMin = player.y > 12 ? -1.38 : -1.2;
+  look.pitch = THREE.MathUtils.clamp(look.pitch, look.ads ? -1.15 : hipMin, look.ads ? 0.12 : hipMax);
 }
 
 function onPointerUp(e) {
@@ -1394,7 +1651,11 @@ function bindInput() {
     input.keys[e.code] = true;
     if (!playing) return;
     if (e.code === 'KeyR') reload();
-    if (e.code === 'Space' || e.code === 'KeyF') {
+    if (e.code === 'Space') {
+      e.preventDefault();
+      tryJump();
+    }
+    if (e.code === 'KeyF') {
       e.preventDefault();
       shoot();
     }
@@ -1447,6 +1708,12 @@ function bindInput() {
     audio.unlock();
     reload();
   });
+  $('btnJump').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    audio.unlock();
+    tryJump();
+  });
 }
 
 function resize() {
@@ -1476,8 +1743,10 @@ function initWorld() {
   yawObj = new THREE.Object3D();
   pitchObj = new THREE.Object3D();
   player.x = TOWER.x;
+  player.y = PLAT_Y;
   player.z = TOWER.z - 1.2;
-  yawObj.position.set(player.x, CAM_H, player.z);
+  player.vy = 0;
+  yawObj.position.set(player.x, player.y + 1.56, player.z);
   yawObj.add(pitchObj);
   pitchObj.add(camera);
   camera.position.copy(CAM_HIP);
@@ -1530,14 +1799,23 @@ function initWorld() {
 
   hero = makeHero();
   scene.add(hero);
-  hero.position.set(player.x, PLAT_Y, player.z);
+  hero.position.set(player.x, player.y, player.z);
   heroShadow = new THREE.Mesh(
     new THREE.CircleGeometry(0.7, 14),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false }),
   );
   heroShadow.rotation.x = -Math.PI / 2;
-  heroShadow.position.set(player.x, PLAT_Y + 0.03, player.z);
+  heroShadow.position.set(player.x, player.y + 0.03, player.z);
   scene.add(heroShadow);
+
+  arrowMesh = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.025, 0.025, 0.72, 5).rotateX(Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xd8c090 }),
+    28,
+  );
+  arrowMesh.frustumCulled = false;
+  arrowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(arrowMesh);
 
   weapon = makeWeapon();
   pitchObj.add(weapon);
@@ -1602,8 +1880,12 @@ function resetGame() {
   ended = false;
   playing = true;
   player.x = TOWER.x;
+  player.y = PLAT_Y;
   player.z = TOWER.z - 1.2;
+  player.vy = 0;
+  player.onGround = true;
   player.spawnProt = 3.2;
+  arrows.length = 0;
   look.yaw = 0;
   look.pitch = -0.84;
   resetStickKnob();
@@ -1615,6 +1897,8 @@ function resetGame() {
     z.dead = false;
     z.sink = 0;
     z.hp = 1;
+    z.y = 0;
+    z.shotCd = 1.2 + Math.random() * 2;
     const sp = placeFarZombie();
     z.x = sp.x;
     z.z = sp.z;
