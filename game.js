@@ -15,13 +15,17 @@ const RELOAD_TIME = 2.6;
 const MOVE_SPEED = 4.2;
 const MOVE_ADS = 2.1;
 const PLAT_R = 3.15;
-const ZOMBIE_KEEP = 40;
+const ZOMBIE_KEEP = 78;
 const MAP_LIM = 210;
 const GRAVITY = 26;
 const JUMP_V = 8.6;
 const LADDER = { x: 0, z: 61.15 };
 const CLIMB_N = 22;
-const BOW_N = 18;
+const BOW_N = 22;
+const ARROW_MAX = 40;
+const BOW_KEEP_MIN = 72;
+const BOW_KEEP_MAX = 96;
+const WALK_KEEP = 64;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('c');
@@ -46,7 +50,7 @@ const el = {
 
 let renderer, scene, camera, yawObj, pitchObj;
 let weapon, muzzleFlash, tracerLine, hero, heroShadow, shadowMesh, fireflies;
-let zombieMesh, eyeMesh, arrowMesh;
+let zombieMesh, eyeMesh, arrowMesh, bowMesh, quiverMesh;
 let clock = new THREE.Clock();
 let playing = false;
 let ended = false;
@@ -405,6 +409,87 @@ function makeZombieGeometry() {
   return mergeGeometries(parts, false);
 }
 
+function paintGeo(geo, col) {
+  const n = geo.attributes.position.count;
+  const c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    c[i * 3] = col.r;
+    c[i * 3 + 1] = col.g;
+    c[i * 3 + 2] = col.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return geo;
+}
+
+function makeBowGeometry() {
+  const wood = new THREE.Color(0xe09432);
+  const dark = new THREE.Color(0x7a4214);
+  const strc = new THREE.Color(0xfff4d8);
+  const shaft = new THREE.Color(0xf0d8a0);
+  const parts = [];
+  const grip = new THREE.BoxGeometry(0.09, 0.24, 0.09);
+  parts.push(paintGeo(grip, dark));
+  const up = new THREE.BoxGeometry(0.075, 0.58, 0.075);
+  up.rotateX(-0.58);
+  up.translate(0, 0.34, -0.14);
+  parts.push(paintGeo(up, wood));
+  const dn = new THREE.BoxGeometry(0.075, 0.58, 0.075);
+  dn.rotateX(0.58);
+  dn.translate(0, -0.34, -0.14);
+  parts.push(paintGeo(dn, wood));
+  const tipU = new THREE.BoxGeometry(0.1, 0.09, 0.1);
+  tipU.translate(0, 0.6, -0.3);
+  parts.push(paintGeo(tipU, wood));
+  const tipD = new THREE.BoxGeometry(0.1, 0.09, 0.1);
+  tipD.translate(0, -0.6, -0.3);
+  parts.push(paintGeo(tipD, wood));
+  const string = new THREE.BoxGeometry(0.02, 1.2, 0.02);
+  string.translate(0, 0, -0.3);
+  parts.push(paintGeo(string, strc));
+  const nocked = new THREE.BoxGeometry(0.035, 0.035, 0.78);
+  nocked.translate(0, 0, -0.02);
+  parts.push(paintGeo(nocked, shaft));
+  return mergeGeometries(parts, false);
+}
+
+function makeQuiverGeometry() {
+  const leather = new THREE.Color(0x3a2818);
+  const shaft = new THREE.Color(0xc8b07a);
+  const parts = [];
+  const tube = new THREE.CylinderGeometry(0.07, 0.08, 0.42, 6);
+  tube.rotateX(0.35);
+  tube.translate(0.16, 1.22, 0.18);
+  parts.push(paintGeo(tube, leather));
+  for (let i = 0; i < 3; i++) {
+    const a = new THREE.CylinderGeometry(0.012, 0.012, 0.38, 4);
+    a.rotateX(0.35);
+    a.translate(0.13 + i * 0.03, 1.42, 0.16);
+    parts.push(paintGeo(a, shaft));
+  }
+  return mergeGeometries(parts, false);
+}
+
+function makeArrowGeometry() {
+  const wood = new THREE.Color(0xe8d2a0);
+  const tip = new THREE.Color(0xcfd4d8);
+  const flet = new THREE.Color(0xc43a22);
+  const parts = [];
+  const shaft = new THREE.CylinderGeometry(0.018, 0.018, 0.95, 5);
+  shaft.rotateX(Math.PI / 2);
+  parts.push(paintGeo(shaft, wood));
+  const head = new THREE.ConeGeometry(0.045, 0.14, 6);
+  head.rotateX(Math.PI / 2);
+  head.translate(0, 0, 0.54);
+  parts.push(paintGeo(head, tip));
+  const wing = new THREE.BoxGeometry(0.08, 0.01, 0.16);
+  wing.translate(0, 0, -0.4);
+  parts.push(paintGeo(wing, flet));
+  const wing2 = new THREE.BoxGeometry(0.01, 0.08, 0.16);
+  wing2.translate(0, 0, -0.4);
+  parts.push(paintGeo(wing2, flet));
+  return mergeGeometries(parts, false);
+}
+
 function makeWeapon() {
   const g = new THREE.Group();
     const wood = stdMat(0x8a4a22, 0.55, 0.05);
@@ -547,19 +632,19 @@ function placeFarZombie() {
     const lane = Math.random();
     let x;
     let z;
-    if (lane < 0.42) {
-      x = -160 + Math.random() * 320;
-      z = -8 + Math.random() * 16;
-    } else if (lane < 0.78) {
-      x = (Math.random() - 0.5) * 240;
-      z = -28 - Math.random() * 120;
+    if (lane < 0.62) {
+      x = -48 + Math.random() * 96;
+      z = -46 - Math.random() * 58;
+    } else if (lane < 0.86) {
+      x = (Math.random() < 0.5 ? -1 : 1) * (52 + Math.random() * 70);
+      z = -38 - Math.random() * 70;
     } else {
-      x = -110 + Math.random() * 220;
-      z = 4 + Math.random() * 10;
+      x = -90 + Math.random() * 180;
+      z = -88 - Math.random() * 70;
     }
     if (Math.hypot(x - TOWER.x, z - TOWER.z) >= ZOMBIE_KEEP + 8) return { x, z };
   }
-  return { x: (Math.random() - 0.5) * 80, z: -40 - Math.random() * 40 };
+  return { x: (Math.random() - 0.5) * 100, z: -88 - Math.random() * 50 };
 }
 
 function resolveHipCamera() {
@@ -1071,8 +1156,8 @@ function spawnZombies() {
     vertexColors: true,
     roughness: 0.78,
     metalness: 0.04,
-    emissive: 0x4a3010,
-    emissiveIntensity: 0.55,
+    emissive: 0x6a3c12,
+    emissiveIntensity: 0.72,
   });
   zombieMesh = new THREE.InstancedMesh(geo, mat, ZCOUNT);
   zombieMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1112,35 +1197,54 @@ function spawnZombies() {
       rot: Math.atan2(dx, dz),
       y: 0,
       speed: 0.72 + Math.random() * 0.55,
-      scale: 1.55 + Math.random() * 0.4,
+      scale: (i >= CLIMB_N && i < CLIMB_N + BOW_N ? 1.78 : 1.55) + Math.random() * 0.4,
       phase: Math.random() * 6.28,
       dead: false,
       sink: 0,
       hp: 1,
       kind: i < CLIMB_N ? 'climb' : i < CLIMB_N + BOW_N ? 'bow' : 'walk',
-      shotCd: 1.2 + Math.random() * 2.2,
+      shotCd: 2.8 + Math.random() * 3.2,
       wander: Math.random() * 6.28,
     });
     if (i < CLIMB_N) _color.setHSL(0.02, 0.55, 0.42);
-    else if (i < CLIMB_N + BOW_N) _color.setHSL(0.08, 0.5, 0.4);
+    else if (i < CLIMB_N + BOW_N) _color.setHSL(0.07, 0.62, 0.46);
     else _color.setHSL(0.16 + Math.random() * 0.08, 0.5, 0.52 + Math.random() * 0.12);
     zombieMesh.setColorAt(i, _color);
   }
   zombieMesh.instanceColor.needsUpdate = true;
+
+  const gearMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.55,
+    metalness: 0.08,
+    emissive: 0x8a4a12,
+    emissiveIntensity: 0.72,
+  });
+  bowMesh = new THREE.InstancedMesh(makeBowGeometry(), gearMat, BOW_N);
+  bowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  bowMesh.frustumCulled = false;
+  bowMesh.castShadow = true;
+  scene.add(bowMesh);
+  quiverMesh = new THREE.InstancedMesh(makeQuiverGeometry(), gearMat.clone(), BOW_N);
+  quiverMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  quiverMesh.frustumCulled = false;
+  quiverMesh.castShadow = true;
+  scene.add(quiverMesh);
 }
 
 function updateZombieVisual(i, t) {
   const z = zombies[i];
   const bob = z.dead ? 0 : Math.sin(t * 2.6 + z.phase) * 0.05;
   const y = z.dead ? (z.y || 0) + 0.22 - z.sink : (z.y || 0) + bob;
+  const bodyRot = z.rot + Math.PI;
   dummy.position.set(z.x, y, z.z);
-  dummy.rotation.set(z.dead ? -Math.PI / 2 : 0.1, z.rot, 0);
+  dummy.rotation.set(z.dead ? -Math.PI / 2 : 0.1, bodyRot, 0);
   dummy.scale.setScalar(z.scale);
   dummy.updateMatrix();
   zombieMesh.setMatrixAt(i, dummy.matrix);
 
-  const ca = Math.cos(z.rot);
-  const sa = Math.sin(z.rot);
+  const ca = Math.cos(bodyRot);
+  const sa = Math.sin(bodyRot);
   const face = -0.14;
   const hy = z.dead ? (z.y || 0) + 0.2 : (z.y || 0) + 1.66 * z.scale + bob;
   for (let e = 0; e < 2; e++) {
@@ -1159,6 +1263,30 @@ function updateZombieVisual(i, t) {
     dummy.scale.set(z.dead ? 0.001 : z.scale * 1.15, 1, z.dead ? 0.001 : z.scale * 0.7);
     dummy.updateMatrix();
     shadowMesh.setMatrixAt(i, dummy.matrix);
+  }
+  if (z.kind === 'bow' && bowMesh && quiverMesh) {
+    const bi = i - CLIMB_N;
+    if (z.dead) {
+      dummy.position.set(0, -30, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(0.001);
+      dummy.updateMatrix();
+      bowMesh.setMatrixAt(bi, dummy.matrix);
+      quiverMesh.setMatrixAt(bi, dummy.matrix);
+    } else {
+      dummy.position.set(z.x, y, z.z);
+      dummy.rotation.set(0.1, bodyRot, 0);
+      dummy.scale.setScalar(z.scale);
+      dummy.updateMatrix();
+      quiverMesh.setMatrixAt(bi, dummy.matrix);
+      const fwdX = Math.sin(z.rot);
+      const fwdZ = Math.cos(z.rot);
+      dummy.position.set(z.x + fwdX * 0.42 * z.scale, y + 1.2 * z.scale, z.z + fwdZ * 0.42 * z.scale);
+      dummy.rotation.set(0.04, bodyRot, 0);
+      dummy.scale.setScalar(z.scale * 1.58);
+      dummy.updateMatrix();
+      bowMesh.setMatrixAt(bi, dummy.matrix);
+    }
   }
 }
 
@@ -1291,7 +1419,7 @@ function drawTracer(a, b) {
 function setAds(on) {
   if (on && !look.ads) {
     look.hipPitch = look.pitch;
-    look.pitch = -0.42;
+    look.pitch = -0.38;
   } else if (!on && look.ads && look.hipPitch != null) {
     look.pitch = look.hipPitch;
   }
@@ -1337,19 +1465,21 @@ function hurtPlayer(amount) {
 }
 
 function fireArrow(z) {
-  if (arrows.length > 28) return;
-  const sx = z.x;
-  const sy = (z.y || 0) + 1.45 * z.scale;
-  const sz = z.z;
-  const tx = player.x;
-  const ty = player.y + 1.2;
-  const tz = player.z;
+  if (arrows.length >= ARROW_MAX) return;
+  const fwdX = Math.sin(z.rot);
+  const fwdZ = Math.cos(z.rot);
+  const sx = z.x + fwdX * 0.78 * z.scale;
+  const sy = (z.y || 0) + 1.28 * z.scale;
+  const sz = z.z + fwdZ * 0.78 * z.scale;
+  const tx = player.x + (Math.random() - 0.5) * 3.4;
+  const ty = player.y + 1.2 + (Math.random() - 0.5) * 1.1;
+  const tz = player.z + (Math.random() - 0.5) * 3.4;
   const dx = tx - sx;
   const dy = ty - sy;
   const dz = tz - sz;
   const dist = Math.hypot(dx, dz);
-  const speed = 22;
-  const flight = Math.max(0.35, dist / speed);
+  const speed = 26;
+  const flight = Math.max(0.45, dist / speed);
   const g = 16;
   arrows.push({
     x: sx,
@@ -1358,7 +1488,7 @@ function fireArrow(z) {
     vx: dx / flight,
     vy: dy / flight + 0.5 * g * flight,
     vz: dz / flight,
-    life: 4.2,
+    life: 6.2,
   });
   audio.bow();
 }
@@ -1374,7 +1504,7 @@ function updateArrows(dt) {
     a.life -= dt;
     const hit = Math.hypot(a.x - player.x, a.z - player.z) < 0.7 && Math.abs(a.y - (player.y + 1.1)) < 1.15;
     if (hit) {
-      hurtPlayer(7);
+      hurtPlayer(4);
       audio.arrowHit();
       arrows.splice(i, 1);
       continue;
@@ -1382,15 +1512,16 @@ function updateArrows(dt) {
     if (a.life <= 0 || a.y < 0.05) arrows.splice(i, 1);
   }
   if (!arrowMesh) return;
-  for (let i = 0; i < 28; i++) {
+  for (let i = 0; i < ARROW_MAX; i++) {
     const a = arrows[i];
     if (!a) {
       dummy.position.set(0, -20, 0);
       dummy.scale.setScalar(0.001);
     } else {
       dummy.position.set(a.x, a.y, a.z);
-      dummy.scale.set(1, 1, 1);
+      dummy.scale.set(2.3, 2.3, 2.6);
       dummy.lookAt(a.x + a.vx, a.y + a.vy, a.z + a.vz);
+      dummy.rotateY(Math.PI);
     }
     dummy.updateMatrix();
     arrowMesh.setMatrixAt(i, dummy.matrix);
@@ -1437,17 +1568,17 @@ function updateZombieAI(z, dt) {
     const dz = player.z - z.z;
     const dist = Math.hypot(dx, dz);
     z.rot = Math.atan2(dx, dz);
-    if (dist > 26) {
+    if (dist > BOW_KEEP_MAX) {
       z.x += (dx / dist) * z.speed * dt;
       z.z += (dz / dist) * z.speed * dt;
-    } else if (dist < 16) {
-      z.x -= (dx / dist) * z.speed * 0.8 * dt;
-      z.z -= (dz / dist) * z.speed * 0.8 * dt;
+    } else if (dist < BOW_KEEP_MIN) {
+      z.x -= (dx / dist) * z.speed * 0.85 * dt;
+      z.z -= (dz / dist) * z.speed * 0.85 * dt;
     }
     z.shotCd -= dt;
-    if (z.shotCd <= 0 && dist < 48) {
+    if (z.shotCd <= 0 && dist < 120 && arrows.length < 14) {
       fireArrow(z);
-      z.shotCd = 2.1 + Math.random() * 1.6;
+      z.shotCd = 3.6 + Math.random() * 2.4;
     }
     return;
   }
@@ -1459,8 +1590,8 @@ function updateZombieAI(z, dt) {
     tx = player.x;
     tz = player.z;
   } else {
-    tx = TOWER.x + Math.cos(z.wander) * (18 + (z.phase % 10));
-    tz = TOWER.z - 22 + Math.sin(z.wander * 0.8) * 16;
+    tx = TOWER.x + Math.cos(z.wander) * (36 + (z.phase % 18));
+    tz = TOWER.z - WALK_KEEP - 8 + Math.sin(z.wander * 0.8) * 18;
   }
   const dx = tx - z.x;
   const dz = tz - z.z;
@@ -1469,6 +1600,13 @@ function updateZombieAI(z, dt) {
   if (dist > 1.3) {
     z.x += (dx / dist) * z.speed * dt;
     z.z += (dz / dist) * z.speed * dt;
+  }
+  if (player.y >= 10) {
+    const td = Math.hypot(z.x - TOWER.x, z.z - TOWER.z);
+    if (td < WALK_KEEP && td > 1e-4) {
+      z.x += ((z.x - TOWER.x) / td) * z.speed * 0.9 * dt;
+      z.z += ((z.z - TOWER.z) / td) * z.speed * 0.9 * dt;
+    }
   }
   void chase;
 }
@@ -1581,6 +1719,8 @@ function tick() {
     zombieMesh.instanceMatrix.needsUpdate = true;
     eyeMesh.instanceMatrix.needsUpdate = true;
     if (shadowMesh) shadowMesh.instanceMatrix.needsUpdate = true;
+    if (bowMesh) bowMesh.instanceMatrix.needsUpdate = true;
+    if (quiverMesh) quiverMesh.instanceMatrix.needsUpdate = true;
     updateArrows(dt);
     damage(dt);
     updateRange();
@@ -1809,9 +1949,15 @@ function initWorld() {
   scene.add(heroShadow);
 
   arrowMesh = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.025, 0.025, 0.72, 5).rotateX(Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xd8c090 }),
-    28,
+    makeArrowGeometry(),
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.42,
+      metalness: 0.18,
+      emissive: 0x4a3010,
+      emissiveIntensity: 0.55,
+    }),
+    ARROW_MAX,
   );
   arrowMesh.frustumCulled = false;
   arrowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1842,6 +1988,8 @@ function initWorld() {
   zombieMesh.instanceMatrix.needsUpdate = true;
   eyeMesh.instanceMatrix.needsUpdate = true;
   if (shadowMesh) shadowMesh.instanceMatrix.needsUpdate = true;
+  if (bowMesh) bowMesh.instanceMatrix.needsUpdate = true;
+  if (quiverMesh) quiverMesh.instanceMatrix.needsUpdate = true;
   tick();
 }
 
@@ -1865,7 +2013,7 @@ function startGame(ev) {
   el.start.classList.add('off');
   playing = true;
   ended = false;
-  player.spawnProt = 3.2;
+  player.spawnProt = 6.2;
   audio.unlock();
   audio.startCue();
 }
@@ -1884,7 +2032,7 @@ function resetGame() {
   player.z = TOWER.z - 1.2;
   player.vy = 0;
   player.onGround = true;
-  player.spawnProt = 3.2;
+  player.spawnProt = 6.2;
   arrows.length = 0;
   look.yaw = 0;
   look.pitch = -0.84;
@@ -1898,7 +2046,7 @@ function resetGame() {
     z.sink = 0;
     z.hp = 1;
     z.y = 0;
-    z.shotCd = 1.2 + Math.random() * 2;
+    z.shotCd = 2.8 + Math.random() * 3.2;
     const sp = placeFarZombie();
     z.x = sp.x;
     z.z = sp.z;
