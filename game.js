@@ -15,7 +15,7 @@ const RELOAD_TIME = 2.6;
 const MOVE_SPEED = 4.2;
 const MOVE_ADS = 2.1;
 const PLAT_R = 3.15;
-const ZOMBIE_KEEP = 78;
+const ZOMBIE_KEEP = 112;
 const MAP_LIM = 210;
 const GRAVITY = 26;
 const JUMP_V = 8.6;
@@ -23,17 +23,17 @@ const LADDER = { x: 0, z: 61.15 };
 const CLIMB_N = 22;
 const BOW_N = 22;
 const ARROW_MAX = 40;
-const BOW_KEEP_MIN = 72;
-const BOW_KEEP_MAX = 96;
-const WALK_KEEP = 64;
+const BOW_KEEP_MIN = 104;
+const BOW_KEEP_MAX = 136;
+const WALK_KEEP = 96;
 const SQUAD_N = 20;
 const FORM = [
   [0, 0],
-  [2.4, 1.5],
-  [-2.4, 1.5],
-  [1.8, -2.2],
-  [-1.8, -2.2],
-  [3.2, -0.4],
+  [5.8, 3.6],
+  [-5.8, 3.6],
+  [4.4, -5.2],
+  [-4.4, -5.2],
+  [7.4, -1.0],
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -163,6 +163,7 @@ const audio = {
         this.comp.connect(this.ctx.destination);
         this._silentKick();
         this.ambience();
+        this.loadShots();
       }
       if (this.ctx.state === 'suspended') this.ctx.resume();
     } catch (e) {
@@ -197,9 +198,40 @@ const audio = {
     }
     return buf;
   },
+  loadShots() {
+    if (!this.ctx || this._shotLoading || (this.shotBufs && this.shotBufs.length)) return;
+    this._shotLoading = true;
+    this.shotBufs = this.shotBufs || [];
+    const urls = ['./sfx/marksman_1.wav', './sfx/marksman_2.wav', './sfx/marksman_3.wav'];
+    Promise.all(
+      urls.map((u) =>
+        fetch(u)
+          .then((r) => r.arrayBuffer())
+          .then((b) => this.ctx.decodeAudioData(b.slice(0))),
+      ),
+    )
+      .then((bufs) => {
+        this.shotBufs = bufs;
+      })
+      .catch(() => {
+        this._shotLoading = false;
+      });
+  },
   gunshot() {
     this.unlock();
     if (!this.ctx) return;
+    this.loadShots();
+    if (this.shotBufs && this.shotBufs.length) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.shotBufs[(Math.random() * this.shotBufs.length) | 0];
+      const g = this.ctx.createGain();
+      g.gain.value = 1.45;
+      src.connect(g);
+      g.connect(this.master);
+      src.start();
+      if (navigator.vibrate) navigator.vibrate([30, 20, 50]);
+      return;
+    }
     const t = this.ctx.currentTime;
     const crack = this.ctx.createBufferSource();
     crack.buffer = this.noiseBuf(0.09, 18);
@@ -662,8 +694,8 @@ function placeFarZombie() {
 function squadHome(id) {
   const col = id % 5;
   const row = Math.floor(id / 5);
-  const x = -84 + col * 42 + (row % 2) * 10;
-  const z = -26 - row * 24;
+  const x = -120 + col * 60 + (row % 2) * 12;
+  const z = -44 - row * 24;
   return { x, z };
 }
 
@@ -718,8 +750,8 @@ function separateZombie(z, dt) {
     const dx = z.x - o.x;
     const dz = z.z - o.z;
     const d = Math.hypot(dx, dz);
-    if (d > 0.001 && d < 2.6) {
-      const w = (2.6 - d) / 2.6;
+    if (d > 0.001 && d < 5.2) {
+      const w = (5.2 - d) / 5.2;
       px += (dx / d) * w;
       pz += (dz / d) * w;
     }
@@ -1550,7 +1582,7 @@ function drawTracer(a, b) {
 function setAds(on) {
   if (on && !look.ads) {
     look.hipPitch = look.pitch;
-    look.pitch = -0.38;
+    look.pitch = -0.30;
   } else if (!on && look.ads && look.hipPitch != null) {
     look.pitch = look.hipPitch;
   }
@@ -1619,7 +1651,7 @@ function fireArrow(z) {
     vx: dx / flight,
     vy: dy / flight + 0.5 * g * flight,
     vz: dz / flight,
-    life: 6.2,
+    life: 7.4,
   });
   audio.bow();
 }
@@ -1719,7 +1751,7 @@ function updateZombieAI(z, dt) {
     }
     separateZombie(z, dt);
     z.shotCd -= dt;
-    if (z.shotCd <= 0 && dist < 130 && dist > 28 && arrows.length < 14) {
+    if (z.shotCd <= 0 && dist < 190 && dist > 36 && arrows.length < 14) {
       fireArrow(z);
       z.shotCd = 3.6 + Math.random() * 2.4;
     }
