@@ -43,6 +43,7 @@ const WEAPONS = {
 const TITAN_MAX_HP = 920;
 const ROCK_MAX = 8;
 const MOVE_SPEED = 4.2;
+const MOVE_JOG = 7.3;
 const MOVE_ADS = 2.1;
 const PLAT_R = 3.15;
 const ZOMBIE_KEEP = 112;
@@ -113,7 +114,7 @@ const loadout = {
 const player = { hp: 100, kills: 0, x: 0, y: 58.5, z: 58, vy: 0, onGround: true, spawnProt: 0 };
 const arrows = [];
 const rocks = [];
-const titanState = { hp: TITAN_MAX_HP, dead: false, throwCd: 7.2, windup: 0 };
+const titanState = { hp: TITAN_MAX_HP, dead: false, throwCd: 2.4, windup: 0 };
 const input = {
   look: false,
   pid: null,
@@ -125,6 +126,7 @@ const input = {
   stickId: null,
   moving: false,
   firing: false,
+  jog: false,
   keys: Object.create(null),
 };
 
@@ -966,8 +968,10 @@ function updatePlayer(dt, t) {
   }
   input.moving = mag > 0.08;
   const climbing = nearLadder(player.x, player.z) && player.y < PLAT_Y - 0.05;
+  const stickMag = Math.hypot(input.jx, input.jz);
+  const jogging = !look.ads && (input.jog || input.keys.ShiftLeft || stickMag > 0.86);
   if (input.moving) {
-    const speed = look.ads ? MOVE_ADS : MOVE_SPEED;
+    const speed = look.ads ? MOVE_ADS : jogging ? MOVE_JOG : MOVE_SPEED;
     const sy = Math.sin(look.yaw);
     const cy = Math.cos(look.yaw);
     const fx = -sy;
@@ -981,7 +985,7 @@ function updatePlayer(dt, t) {
     player.z = p.z;
     if (!updatePlayer._acc) updatePlayer._acc = 0;
     updatePlayer._acc += dt;
-    if (updatePlayer._acc > 0.34) {
+    if (updatePlayer._acc > (jogging ? 0.24 : 0.34)) {
       updatePlayer._acc = 0;
       audio.step();
     }
@@ -1530,8 +1534,8 @@ function updateTitan(t, dt) {
     titan.userData.rArm.rotation.x = -swing;
     titanState.throwCd -= dt;
     if (playing && !ended && titanState.throwCd <= 0) {
-      titanState.windup = 0.85;
-      titanState.throwCd = 5.4 + Math.random() * 2.2;
+      titanState.windup = 0.52;
+      titanState.throwCd = 2.1 + Math.random() * 1.0;
     }
   }
   titan.position.x = 6 + Math.sin(t * 0.07) * 10;
@@ -1704,18 +1708,26 @@ function spawnZombies() {
       sink: 0,
       hp: 1,
       kind: i < CLIMB_N ? 'climb' : i < CLIMB_N + BOW_N ? 'bow' : 'walk',
+      rush: false,
+      dashT: 0,
+      dashCd: 2.4 + Math.random() * 3.6,
       shotCd: 2.8 + Math.random() * 3.2,
       wander: Math.random() * 6.28,
       squad,
       formX: form[0],
       formZ: form[1],
     };
+    if (zomb.kind !== 'bow') {
+      zomb.speed *= 2;
+      zomb.rush = Math.random() < 0.42;
+    }
     placeSquadMember(zomb);
     zomb.rot = Math.atan2(TOWER.x - zomb.x, TOWER.z - zomb.z);
     zombies.push(zomb);
     if (i < CLIMB_N) _color.setHSL(0.02, 0.55, 0.42);
     else if (i < CLIMB_N + BOW_N) _color.setHSL(0.07, 0.62, 0.46);
     else _color.setHSL(0.16 + Math.random() * 0.08, 0.5, 0.52 + Math.random() * 0.12);
+    if (zomb.rush) _color.setHSL(0.01, 0.72, 0.46);
     zombieMesh.setColorAt(i, _color);
   }
   zombieMesh.instanceColor.needsUpdate = true;
@@ -2095,16 +2107,35 @@ function updateArrows(dt) {
   arrowMesh.instanceMatrix.needsUpdate = true;
 }
 
+function zombieMoveSpeed(z) {
+  return z.dashT > 0 ? z.speed * 2.15 : z.speed;
+}
+
+function updateZombieDash(z, dt) {
+  if (!z.rush || z.kind === 'bow' || z.dead) return;
+  if (z.dashT > 0) {
+    z.dashT -= dt;
+    return;
+  }
+  z.dashCd -= dt;
+  if (z.dashCd <= 0) {
+    z.dashT = 0.72 + Math.random() * 0.38;
+    z.dashCd = 3.6 + Math.random() * 3.8;
+  }
+}
+
 function updateZombieAI(z, dt) {
   z.y = z.y || 0;
+  updateZombieDash(z, dt);
   const sq = squads[z.squad];
+  const spd = zombieMoveSpeed(z);
   if (z.kind === 'climb') {
     const assaulting = z.squad === assaultSquad || z.y > 0.4;
     if (!assaulting) {
       const tx = (sq ? sq.x : z.x) + z.formX;
       const tz = (sq ? sq.z : z.z) + z.formZ;
       z.rot = Math.atan2(TOWER.x - z.x, TOWER.z - z.z);
-      moveToward(z, tx, tz, z.speed * 0.85, dt);
+      moveToward(z, tx, tz, spd * 0.85, dt);
       separateZombie(z, dt);
       return;
     }
@@ -2114,10 +2145,10 @@ function updateZombieAI(z, dt) {
       const dist = Math.hypot(dx, dz);
       z.rot = Math.atan2(dx, dz);
       if (dist > 0.7) {
-        z.x += (dx / dist) * z.speed * 1.15 * dt;
-        z.z += (dz / dist) * z.speed * 1.15 * dt;
+        z.x += (dx / dist) * spd * 1.15 * dt;
+        z.z += (dz / dist) * spd * 1.15 * dt;
       } else {
-        z.y = Math.min(PLAT_Y, z.y + 3.4 * dt);
+        z.y = Math.min(PLAT_Y, z.y + (z.dashT > 0 ? 8.6 : 6.8) * dt);
         z.x = LADDER.x;
         z.z = LADDER.z;
       }
@@ -2128,8 +2159,8 @@ function updateZombieAI(z, dt) {
       const dist = Math.hypot(dx, dz);
       z.rot = Math.atan2(dx, dz);
       if (dist > 1.15) {
-        z.x += (dx / dist) * z.speed * dt;
-        z.z += (dz / dist) * z.speed * dt;
+        z.x += (dx / dist) * spd * dt;
+        z.z += (dz / dist) * spd * dt;
       }
       const pr = Math.hypot(z.x - TOWER.x, z.z - TOWER.z);
       if (pr > PLAT_R) {
@@ -2163,12 +2194,22 @@ function updateZombieAI(z, dt) {
   const tx = (sq ? sq.x : z.x) + z.formX;
   const tz = (sq ? sq.z : z.z) + z.formZ;
   z.rot = Math.atan2(player.x - z.x, player.z - z.z);
-  moveToward(z, tx, tz, z.speed, dt);
+  if (z.dashT > 0) {
+    const dx = player.x - z.x;
+    const dz = player.z - z.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 1.2) {
+      z.x += (dx / dist) * spd * dt;
+      z.z += (dz / dist) * spd * dt;
+    }
+  } else {
+    moveToward(z, tx, tz, spd, dt);
+  }
   if (player.y >= 10) {
     const td = Math.hypot(z.x - TOWER.x, z.z - TOWER.z);
     if (td < WALK_KEEP && td > 1e-4) {
-      z.x += ((z.x - TOWER.x) / td) * z.speed * 0.9 * dt;
-      z.z += ((z.z - TOWER.z) / td) * z.speed * 0.9 * dt;
+      z.x += ((z.x - TOWER.x) / td) * spd * 0.9 * dt;
+      z.z += ((z.z - TOWER.z) / td) * spd * 0.9 * dt;
     }
   }
   separateZombie(z, dt);
@@ -2459,6 +2500,22 @@ function bindInput() {
     audio.unlock();
     tryJump();
   });
+  const btnJog = $('btnJog');
+  if (btnJog) {
+    const setJog = (on) => {
+      input.jog = on;
+      btnJog.classList.toggle('on', on);
+    };
+    btnJog.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      audio.unlock();
+      setJog(true);
+    });
+    btnJog.addEventListener('pointerup', () => setJog(false));
+    btnJog.addEventListener('pointercancel', () => setJog(false));
+    btnJog.addEventListener('pointerleave', () => setJog(false));
+  }
 }
 
 function resize() {
@@ -2656,6 +2713,7 @@ function resetGame() {
   gun.mode = 'ready';
   gun.recoil = 0;
   input.firing = false;
+  input.jog = false;
   ended = false;
   playing = true;
   player.x = TOWER.x;
@@ -2668,7 +2726,7 @@ function resetGame() {
   rocks.length = 0;
   titanState.hp = TITAN_MAX_HP;
   titanState.dead = false;
-  titanState.throwCd = 7.2;
+  titanState.throwCd = 2.4;
   titanState.windup = 0;
   if (titan) {
     titan.rotation.x = 0;
@@ -2689,6 +2747,9 @@ function resetGame() {
     z.hp = 1;
     z.y = 0;
     z.shotCd = 2.8 + Math.random() * 3.2;
+    z.dashT = 0;
+    z.dashCd = 2.4 + Math.random() * 3.6;
+    if (z.kind !== 'bow') z.rush = Math.random() < 0.42;
     placeSquadMember(z);
     z.rot = Math.atan2(TOWER.x - z.x, TOWER.z - z.z);
   }

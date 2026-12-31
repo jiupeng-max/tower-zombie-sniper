@@ -199,7 +199,7 @@
       justify-content: space-between;
       align-items: flex-end;
     }
-    .col { display: flex; flex-direction: column; gap: 10px; pointer-events: none; align-items: center; }
+    .col { display: flex; flex-direction: column; gap: 8px; pointer-events: none; align-items: center; }
     #stickWrap {
       pointer-events: auto;
       width: 150px;
@@ -230,10 +230,10 @@
       border: 1px solid rgba(232, 184, 109, 0.35);
       background: rgba(10, 12, 16, 0.55);
       color: var(--hud);
-      width: 78px;
-      height: 78px;
+      width: 68px;
+      height: 68px;
       border-radius: 50%;
-      font-size: 14px;
+      font-size: 13px;
       letter-spacing: 0.08em;
       backdrop-filter: blur(8px);
     }
@@ -307,7 +307,7 @@
       pointer-events: none;
     }
     @media (min-width: 900px) {
-      .hint::after { content: "  ·  WASD移动  鼠标瞄准  左键开枪  右键开镜  R换弹  1/2换枪"; }
+      .hint::after { content: "  ·  WASD移动  Shift小跑  鼠标瞄准  左键开枪  右键开镜  R换弹  1/2换枪"; }
     }
   </style>
 </head>
@@ -362,6 +362,7 @@
       </div>
     </div>
     <div class="col">
+      <button class="act" id="btnJog" data-ui="1">小跑</button>
       <button class="act" id="btnJump" data-ui="1">跳跃</button>
       <button class="act" id="btnSwap" data-ui="1">换枪</button>
       <button class="act" id="btnReload" data-ui="1">换弹</button>
@@ -369,13 +370,13 @@
       <button class="act" id="btnFire" data-ui="1">攻击</button>
     </div>
   </div>
-  <div class="hint">摇杆移动 · 换枪切换冲锋枪/98K · 开镜狙击</div>
+  <div class="hint">摇杆推满或按住小跑 · 换枪切换冲锋枪/98K · 开镜狙击</div>
   <div id="start">
     <h1>尸潮狙击</h1>
     <div class="sub">高塔 · 公路 · 森林</div>
     <p class="desc">
-      超高塔可以跳下去，后面有梯子能再爬上来。远处大巨人会投石，并显示血条。<br />
-      可切换冲锋枪和 98K。丧尸小队散开推进，开镜用 4 倍镜点射远处目标。
+      超高塔可以跳下去，后面有梯子能再爬上来。远处大巨人会更频繁投石，并显示血条。<br />
+      可切换冲锋枪和 98K，移动支持小跑。无弓丧尸更快，部分会突然突进。
     </p>
     <p class="desc" id="loadState">正在载入引擎…</p>
     <button class="go" id="btnStart" type="button">加载中…</button>
